@@ -73,7 +73,7 @@ def _identifier(value: str) -> str | None:
     if _DOI.fullmatch(raw):
         return "doi:" + raw.lower()
     if _ARXIV.fullmatch(raw):
-        return "arxiv:" + raw.lower()
+        return "arxiv:" + re.sub(r"v\d+$", "", raw.lower())  # v1 and the unversioned ID are the same paper
     if _WORK.fullmatch(raw):
         return "valency:" + raw
     return None

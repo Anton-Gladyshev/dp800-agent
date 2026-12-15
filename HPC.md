@@ -91,7 +91,7 @@ $env:DP800_REMOTE = "/testpool/ops/user/dp800_agent"
 python -m scripts.compare_architectures --config configs/b0.yaml --runs runs --runner hpc/icesheet/jump_runner.cmd
 ```
 
-Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake for the whole run: each trial holds an SSH connection open while `sbatch --wait` runs. The three agent arms only append to the shared ledger, and each writes its own arm folder, so they can run as three parallel controllers once B0 exists.
+If you export these variables from Git Bash instead of PowerShell, also set `MSYS2_ENV_CONV_EXCL=DP800_REMOTE`. Otherwise Git Bash rewrites `/testpool/...` into a Windows path when Python inherits it, and the runner fails with exit status 2. Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake for the whole run: each trial holds an SSH connection open while `sbatch --wait` runs. The three agent arms only append to the shared ledger, and each writes its own arm folder, so they can run as three parallel controllers once B0 exists.
 
 **Interrupted jobs.** If a queued trial is cancelled, its controller exits. Move `runs/<arm>/<tag>/submitted` and `submission.log` aside on the worker, then repeat the controller command with `--resume`. A stored proposal is reused, so the LLM is not called again.
 
