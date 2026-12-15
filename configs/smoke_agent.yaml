@@ -1,0 +1,17 @@
+arm: B2
+base_config: configs/smoke.yaml
+runs: runs_smoke
+iterations: 3
+literature: true
+models:
+  diagnose: opus
+  literature: opus
+  propose: opus
+backend: mock
+cli: claude
+literature_tools:
+- mcp__plugin_valency_valency
+literature_max_turns: 20
+max_budget_usd_per_call: 3.0
+max_total_usd: 60
+allow_pretrained_changes: false  # only enable if all approved weights are already cached

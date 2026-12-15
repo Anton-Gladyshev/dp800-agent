@@ -1,0 +1,12 @@
+# Ablation: same as B2 but no literature step. Keep diagnosis. Omit only the search and evidence.
+arm: B2-noLit
+base_config: configs/b0.yaml
+runs: runs
+iterations: 3    # pilot default, set the same search budget for each comparison
+literature: false
+models: {diagnose: opus, literature: opus, propose: opus}
+backend: claude_cli
+cli: claude
+max_budget_usd_per_call: 3.0
+max_total_usd: 60
+allow_pretrained_changes: false  # only enable if all approved weights are already cached

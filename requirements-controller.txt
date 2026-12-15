@@ -1,0 +1,2 @@
+# Remote or staged controller only. Claude Code and Valency are separate.
+PyYAML>=6

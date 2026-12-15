@@ -1,0 +1,14 @@
+# B3: task-dependent model choice. Cheap model reads/summarises, strong model decides.
+arm: B3
+base_config: configs/b0.yaml
+runs: runs
+iterations: 3    # pilot default, set the same search budget for each comparison
+literature: true
+models: {diagnose: sonnet, literature: haiku, propose: opus}
+backend: claude_cli
+cli: claude
+literature_tools: [mcp__plugin_valency_valency]
+literature_max_turns: 20
+max_budget_usd_per_call: 3.0
+max_total_usd: 60
+allow_pretrained_changes: false  # only enable if all approved weights are already cached

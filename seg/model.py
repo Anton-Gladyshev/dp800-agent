@@ -1,0 +1,98 @@
+"""Model and loss construction."""
+from __future__ import annotations
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+IGNORE = 255
+
+
+def build_model(cfg: dict, n_classes: int) -> nn.Module:
+    m = cfg["model"]
+    if m["arch"] == "TinySmoke":
+        # Offline CPU smoke tests only. No pretrained weights or SMP required.
+        return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.ReLU(), nn.Conv2d(4, n_classes, 1))
+    import segmentation_models_pytorch as smp
+    w = m.get("encoder_weights")
+    smp_weights = "imagenet" if w == "imagenet" else None
+    arch = "Unet" if m["arch"] == "AttentionUnet" else m["arch"]
+    model = smp.create_model(arch, encoder_name=m["encoder"], encoder_weights=smp_weights,
+                             in_channels=3, classes=n_classes)
+    if m["arch"] == "AttentionUnet":
+        from .attention import AttentionDecoder
+        model.decoder = AttentionDecoder(model.decoder, model.encoder.out_channels)
+        model.name = f"attention-unet-{m['encoder']}"
+    if w in ("micronet", "image-micronet"):
+        _load_microscopynet(model, m["encoder"], w)
+    return model
+
+
+def _load_microscopynet(model, encoder: str, kind: str) -> None:
+    """MicroNet / ImageNet->MicroNet encoder weights (Stuckner et al., NASA).
+    Needs `pip install pretrained-microscopy-models` and network access to their weight URLs."""
+    try:
+        import pretrained_microscopy_models as pmm
+        import torch.utils.model_zoo as model_zoo
+    except ImportError as e:
+        raise RuntimeError("encoder_weights=micronet needs `pip install pretrained-microscopy-models`") from e
+    url = pmm.util.get_pretrained_microscopynet_url(encoder, kind)
+    model.encoder.load_state_dict(model_zoo.load_url(url))
+
+
+class Combined(nn.Module):
+    def __init__(self, parts):
+        super().__init__()
+        self.parts = nn.ModuleList([p for p, _ in parts])
+        self.w = [w for _, w in parts]
+
+    def forward(self, logits, target):
+        return sum(w * p(logits, target) for p, w in zip(self.parts, self.w))
+
+
+class CE(nn.Module):
+    def __init__(self, class_weights=None):
+        super().__init__()
+        self.register_buffer("cw", torch.tensor(class_weights, dtype=torch.float32) if class_weights else None,
+                             persistent=False)
+
+    def forward(self, logits, target):
+        return F.cross_entropy(logits, target, weight=self.cw, ignore_index=IGNORE)
+
+
+class SmokeDice(nn.Module):
+    """Two-class soft Dice for the offline mock experiments."""
+    def forward(self, logits, target):
+        valid = target != IGNORE
+        probs = logits.softmax(1) * valid[:, None]
+        gt = F.one_hot(target.masked_fill(~valid, 0), 2).movedim(-1, 1) * valid[:, None]
+        dims = (0, 2, 3)
+        return 1 - ((2 * (probs * gt).sum(dims) + 1e-6) / ((probs + gt).sum(dims) + 1e-6)).mean()
+
+
+def build_loss(cfg: dict) -> nn.Module:
+    l = cfg["loss"]
+    name, w2 = l["name"], float(l.get("dice_weight", 0.5))
+    ce = CE(l.get("class_weights"))
+    if name == "ce":
+        return ce
+    if cfg["model"]["arch"] == "TinySmoke":
+        if name == "dice":
+            return SmokeDice()
+        if name == "ce_dice":
+            return Combined([(ce, 1 - w2), (SmokeDice(), w2)])
+        raise ValueError("TinySmoke supports only ce, dice and ce_dice")
+    import segmentation_models_pytorch as smp
+    dice = smp.losses.DiceLoss("multiclass", ignore_index=IGNORE)
+    lov = smp.losses.LovaszLoss("multiclass", ignore_index=IGNORE)
+    if name == "dice":
+        return dice
+    if name == "ce_dice":
+        return Combined([(ce, 1 - w2), (dice, w2)])
+    if name == "focal":
+        return smp.losses.FocalLoss("multiclass", ignore_index=IGNORE)
+    if name == "lovasz":
+        return lov
+    if name == "ce_lovasz":
+        return Combined([(ce, 1 - w2), (lov, w2)])
+    raise ValueError(f"unknown loss {name}")

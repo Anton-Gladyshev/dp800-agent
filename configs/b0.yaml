@@ -1,0 +1,60 @@
+# B0: the common baseline. Every arm (B1, B2, B3) starts from this file.
+# Sections data, budget and seeds are FIXED for all arms (the agent cannot edit them).
+
+data:
+  # Example layout for the prepared challenge subset. Adapt folder names to your copy.
+  root: data/dp800
+  train_pool: {images: imagesTr, masks: labelsTr}   # train + validation
+  # val_pool: {images: imagesVal, masks: labelsVal}   # uncomment if supplied separately
+  test: {images: imagesTs, masks: labelsTs}
+  split_file: data/split.json
+  label_map: {0: 0, 1: 1, 255: 255}   # verify against the prepared masks
+  classes: [ferrite, martensite]
+
+model:
+  arch: Unet
+  encoder: resnet34
+  encoder_weights: none   # offline default; use imagenet only with a prepared cache
+
+input:
+  scale: 0.5        # model input scale; validation and test masks stay native
+  crop: 512         # training crop size (after scaling)
+  clahe: false      # CLAHE contrast normalisation on the input
+  normalize: per_image   # per_image | dataset
+
+aug:
+  flip: true
+  rot90: true
+  brightness_contrast: 0.1   # max relative jitter, 0 disables
+  gamma: 0.0                 # max |log gamma| jitter, 0 disables
+  noise: 0.0                 # gaussian noise std in [0,1] intensity units
+  blur: 0.0                  # probability of a 3x3/5x5 gaussian blur
+  scale_jitter: 0.0          # max relative zoom jitter, 0 disables
+
+loss:
+  name: ce          # ce | dice | ce_dice | focal | lovasz | ce_lovasz
+  dice_weight: 0.5  # weight of the second term for ce_dice / ce_lovasz
+  class_weights: null   # null or [w_ferrite, w_martensite] (CE term only)
+
+optim:
+  name: adamw       # adamw | sgd
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  scheduler: cosine # cosine | poly | constant
+
+infer:
+  tile: 512
+  overlap: 0.25
+  tta: none          # none | flip | flip_rot
+  min_island_px: 0   # remove predicted martensite islands / ferrite holes smaller than this (native pixels)
+
+budget:            # FIXED across arms
+  steps: 3000
+  batch_size: 8
+  val_every: 500
+  num_workers: 4
+
+seeds: [0, 1, 2]   # FIXED across arms; every candidate is scored as the mean over these
+
+selection:
+  accept_margin: 0.003  # common validation mIoU threshold for B1, B2, B3 and B2-noLit

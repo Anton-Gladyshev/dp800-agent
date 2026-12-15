@@ -1,0 +1,62 @@
+data:
+  root: data/synthetic
+  train_pool:
+    images: imagesTr
+    masks: labelsTr
+  test:
+    images: imagesTs
+    masks: labelsTs
+  split_file: data/split_synth.json
+  label_map:
+    0: 0
+    1: 1
+    2: 255
+  classes:
+  - ferrite
+  - martensite
+  split_sizes:
+    train: 24
+    val: 6
+    test: 7
+model:
+  arch: TinySmoke
+  encoder: resnet34
+  encoder_weights: none
+input:
+  scale: 1.0
+  crop: 64
+  clahe: false
+  normalize: per_image
+aug:
+  flip: true
+  rot90: true
+  brightness_contrast: 0.1
+  gamma: 0.0
+  noise: 0.0
+  blur: 0.0
+  scale_jitter: 0.0
+loss:
+  name: ce
+  dice_weight: 0.5
+  class_weights: null
+optim:
+  name: adamw
+  lr: 0.0003
+  weight_decay: 0.0001
+  scheduler: cosine
+infer:
+  tile: 96
+  overlap: 0.25
+  tta: none
+  min_island_px: 0
+budget:
+  steps: 4
+  batch_size: 2
+  val_every: 2
+  num_workers: 0
+seeds:
+- 0
+- 1
+
+selection:
+  accept_margin: 0.003  # common validation mIoU threshold for B1, B2, B3 and B2-noLit

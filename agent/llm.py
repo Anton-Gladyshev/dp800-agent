@@ -1,0 +1,201 @@
+"""LLM backends with cost accounting.
+
+ClaudeCLI runs Claude Code headless (`claude -p`). Its advantage here: the Valency plugin's OAuth
+sign-in lives in Claude Code, so the literature step gets Valency tools with no extra auth code.
+Steps that must not use tools run with built-in tools off and no MCP servers.
+
+MockLLM returns canned JSON for offline smoke tests.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+
+from . import evidence
+
+
+@dataclass
+class LLMResult:
+    data: dict | None
+    text: str
+    model: str
+    cost_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    seconds: float = 0.0
+    num_turns: int = 0
+    tools_used: list[str] = field(default_factory=list)
+    error: str | None = None
+    denied_tools: list[str] = field(default_factory=list)
+    verified_cards: list[dict] = field(default_factory=list)
+    retrievals: list[dict] = field(default_factory=list)
+
+
+def _extract_json(text: str) -> dict | None:
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    if m:
+        try:
+            return json.loads(m.group(1))
+        except Exception:
+            pass
+    a, b = text.find("{"), text.rfind("}")
+    if a >= 0 and b > a:
+        try:
+            return json.loads(text[a:b + 1])
+        except Exception:
+            return None
+    return None
+
+
+class ClaudeCLI:
+    def __init__(self, cli: str = "claude", literature_tools: list[str] | None = None,
+                 max_budget_usd_per_call: float | None = None, timeout_s: int = 900):
+        self.cli = cli
+        self.literature_tools = ["mcp__plugin_valency_valency"] if literature_tools is None else literature_tools
+        self.max_budget = max_budget_usd_per_call
+        self.timeout = timeout_s
+
+    def run(self, prompt: str, model: str, system: str | None = None, schema: dict | None = None,
+            use_literature_tools: bool = False, max_turns: int | None = None,
+            max_budget_usd: float | None = None) -> LLMResult:
+        limits = [n for n in (max_budget_usd, self.max_budget) if n is not None]
+        if any(n <= 0 or not math.isfinite(n) for n in limits):
+            return LLMResult(None, "", model, error="No valid call budget remaining.")
+        # Stream events expose tool_use + tool_result. A final result alone is
+        # insufficient to prove that papers came from a live tool invocation.
+        cmd = [self.cli, "-p", prompt, "--model", model, "--no-session-persistence", "--tools", ""]
+        if system:
+            cmd += ["--system-prompt", system]
+        if schema:
+            cmd += ["--json-schema", json.dumps(schema)]
+        allowed = []
+        if use_literature_tools:
+            try:
+                allowed = evidence.tool_names(self.literature_tools)
+            except ValueError as ex:
+                return LLMResult(None, "", model, error=str(ex))
+            cmd += ["--output-format", "stream-json", "--verbose", "--allowedTools", *allowed,
+                    "--permission-mode", "dontAsk"]
+        else:
+            cmd += ["--output-format", "json", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+        if max_turns:
+            cmd += ["--max-turns", str(max_turns)]
+        if limits:
+            cmd += ["--max-budget-usd", str(min(limits))]
+        t0 = time.monotonic()
+        with tempfile.TemporaryDirectory() as cwd:
+            try:
+                p = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout, cwd=cwd)
+            except subprocess.TimeoutExpired:
+                return LLMResult(None, "", model, seconds=time.monotonic() - t0,
+                                 error="Claude CLI timed out; spend unknown.")
+            except OSError:
+                return LLMResult(None, "", model, seconds=time.monotonic() - t0,
+                                 error="Cannot start Claude CLI. Check executable and permissions.")
+        dt = time.monotonic() - t0
+        # Do not log stdout, stderr, tool payloads or permission inputs, including on failure.
+        try:
+            if use_literature_tools:
+                events = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
+                if not all(isinstance(e, dict) for e in events):
+                    raise ValueError
+                index = next(i for i, e in enumerate(events) if e.get("type") == "result")
+                out, events = events[index], events[:index]
+            else:
+                events, out = [], json.loads(p.stdout)
+            if not isinstance(out, dict):
+                raise ValueError
+        except (ValueError, StopIteration, AttributeError):
+            return LLMResult(None, "", model, seconds=dt,
+                             error=f"Claude CLI exit {p.returncode}, no valid result. Check version and sign-in.")
+        u = out.get("usage") or {}
+        text = out.get("result") if isinstance(out.get("result"), str) else ""
+        data = out.get("structured_output") if isinstance(out.get("structured_output"), dict) else _extract_json(text)
+        result = LLMResult(
+            data=data if isinstance(data, dict) else None, text="" if use_literature_tools else text,
+            model=model, cost_usd=float(out.get("total_cost_usd") or 0.0),
+            input_tokens=int(u.get("input_tokens") or 0), output_tokens=int(u.get("output_tokens") or 0),
+            cache_read_tokens=int(u.get("cache_read_input_tokens") or 0),
+            cache_write_tokens=int(u.get("cache_creation_input_tokens") or 0),
+            seconds=dt, num_turns=int(out.get("num_turns") or 0),
+            denied_tools=[d["tool_name"] for d in out.get("permission_denials") or []
+                          if isinstance(d, dict) and isinstance(d.get("tool_name"), str)],
+        )
+        if p.returncode or out.get("is_error") or out.get("subtype", "success") != "success":
+            result.error = f"Claude CLI failed (exit {p.returncode}, {out.get('subtype', 'unknown')})."
+            result.data = None
+        elif result.data is None:
+            result.error = "No JSON object in reply."
+        if use_literature_tools:
+            result.verified_cards, result.retrievals = evidence.verify(
+                events, (result.data or {}).get("cards", []), allowed)
+            result.tools_used = [r["tool"] for r in result.retrievals]
+            if not result.error and not result.retrievals:
+                result.error = "No successful Valency paper tool call. Check server name and authorization."
+            elif not result.error and not result.verified_cards:
+                result.error = "No card title and paper identifier matched the Valency responses."
+            result.data = {"cards": result.verified_cards} if not result.error else None
+        return result
+
+
+class MockLLM:
+    """Deterministic stand-in: cycles through plausible proposals. For smoke tests only."""
+
+    PROPOSALS = [
+        {"changes": {"loss.name": "ce_dice", "loss.dice_weight": 0.5},
+         "hypothesis": "boundary errors dominate; overlap-based loss should sharpen phase boundaries",
+         "evidence_ids": ["E1"], "expected_effect": "+0.01 mIoU"},
+        {"changes": {"aug.gamma": 0.2, "aug.brightness_contrast": 0.2},
+         "hypothesis": "etching contrast varies between images", "evidence_ids": ["E2"],
+         "expected_effect": "lower fraction error on dark images"},
+        {"changes": {"infer.tta": "flip"}, "hypothesis": "cheap TTA smooths predictions",
+         "evidence_ids": ["E3"], "expected_effect": "+0.005 mIoU"},
+    ]
+
+    def __init__(self):
+        self.i = 0
+
+    def run(self, prompt, model, system=None, schema=None, use_literature_tools=False, max_turns=None,
+            max_budget_usd=None):
+        if max_budget_usd is not None and max_budget_usd <= 0:
+            return LLMResult(None, "", f"mock:{model}", error="No valid call budget remaining.")
+        cards, retrievals = [], []
+        if use_literature_tools:
+            data = {"cards": [
+                {"id": "E1", "title": "(mock) Boundary-aware losses for microstructure segmentation", "year": 2024,
+                 "doi_or_url": "mock", "finding": "Dice/Lovasz terms improve thin-phase IoU",
+                 "suggested_change": "loss.name=ce_dice"},
+                {"id": "E2", "title": "(mock) Contrast augmentation for SEM", "year": 2023, "doi_or_url": "mock",
+                 "finding": "gamma jitter improves robustness to etching variation",
+                 "suggested_change": "aug.gamma=0.2"},
+                {"id": "E3", "title": "(mock) Test-time image flips", "year": 2024, "doi_or_url": "mock",
+                 "finding": "flip averaging stabilizes predictions", "suggested_change": "infer.tta=flip"}]}
+            cards = data["cards"]
+            for card in cards:
+                card.update(source_id="mock:" + card["id"], tool="mock", tool_use_id="mock", mock=True)
+            retrievals = [{"mock": True, "tool": "mock", "tool_use_id": "mock",
+                           "matched_source_ids": [c["source_id"] for c in cards]}]
+        elif schema and "queries" in json.dumps(schema):
+            data = {"hypotheses": ["errors concentrate at ferrite/martensite boundaries"],
+                    "queries": ["dual-phase steel SEM martensite segmentation deep learning",
+                                "boundary loss thin phase segmentation microscopy"]}
+        else:
+            data = dict(self.PROPOSALS[self.i % len(self.PROPOSALS)])
+            if "no literature access" in prompt:
+                data["evidence_ids"] = []
+            self.i += 1
+        return LLMResult(data, json.dumps(data), f"mock:{model}", cost_usd=0.0, input_tokens=len(prompt) // 4,
+                         output_tokens=60, seconds=0.01, num_turns=1,
+                         verified_cards=cards, retrievals=retrievals)

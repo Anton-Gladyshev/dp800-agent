@@ -1,0 +1,14 @@
+# B2: one LLM for every step, literature via Valency.
+arm: B2
+base_config: configs/b0.yaml
+runs: runs
+iterations: 3    # pilot default, set the same search budget for each comparison
+literature: true
+models: {diagnose: opus, literature: opus, propose: opus}
+backend: claude_cli                # claude_cli | mock
+cli: claude
+literature_tools: [mcp__plugin_valency_valency]   # check the server name with `claude mcp list`
+literature_max_turns: 20
+max_budget_usd_per_call: 3.0
+max_total_usd: 60
+allow_pretrained_changes: false  # only enable if all approved weights are already cached

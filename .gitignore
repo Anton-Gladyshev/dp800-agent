@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.env*
+data/
+runs*/
+report*/
+smoke_*/
+*.pt
+slurm-*.out
+.DS_Store
