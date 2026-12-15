@@ -52,3 +52,25 @@ class FullTextTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EndpointTest(unittest.TestCase):
+    def test_self_hosted_endpoint_sets_env_and_records_no_spend(self):
+        import json
+        import subprocess
+        from agent.llm import ClaudeCLI
+        seen = {}
+
+        def fake_run(cmd, **kw):
+            seen["env"], seen["cmd"] = kw.get("env"), cmd
+            out = {"type": "result", "subtype": "success", "result": "{}", "structured_output": {"ok": True},
+                   "total_cost_usd": 0.8, "usage": {"input_tokens": 10}}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+
+        llm = ClaudeCLI(max_budget_usd_per_call=1.0,
+                        endpoint={"base_url": "https://llm.example.org", "token": "none", "free": True})
+        with patch("agent.llm.subprocess.run", side_effect=fake_run):
+            r = llm.run("x", "llm3", schema={"type": "object"})
+        self.assertEqual(seen["env"]["ANTHROPIC_BASE_URL"], "https://llm.example.org")
+        self.assertNotIn("--max-budget-usd", seen["cmd"])
+        self.assertEqual(r.cost_usd, 0.0)

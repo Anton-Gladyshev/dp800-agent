@@ -177,7 +177,8 @@ def main():
                                         "baseline" if tag == "it00" else tag))
     tried = {start["fingerprint"]} | {h["fingerprint"] for h in history if "fingerprint" in h}
     llm = MockLLM() if a["backend"] == "mock" else ClaudeCLI(
-        a.get("cli", "claude"), a.get("literature_tools"), a["max_budget_usd_per_call"])
+        a.get("cli", "claude"), a.get("literature_tools"), a["max_budget_usd_per_call"],
+        endpoint=a.get("model_endpoint"))
     if pending.exists() and json.loads(pending.read_text())["iter"] <= len(history):
         pending.unlink()
     t0 = time.monotonic()

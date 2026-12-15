@@ -9,6 +9,7 @@ MockLLM returns canned JSON for offline smoke tests.
 from __future__ import annotations
 
 import json
+import os
 import math
 import re
 import subprocess
@@ -63,8 +64,13 @@ def _extract_json(text: str) -> dict | None:
 
 class ClaudeCLI:
     def __init__(self, cli: str = "claude", literature_tools: list[str] | None = None,
-                 max_budget_usd_per_call: float | None = None, timeout_s: int = 900):
+                 max_budget_usd_per_call: float | None = None, timeout_s: int = 900,
+                 endpoint: dict | None = None):
+        """endpoint: optional self-hosted Anthropic-compatible model server, e.g.
+        {"base_url": "https://llm3-compute.cms.hu-berlin.de", "token": "none", "free": true}.
+        Claude Code then talks to that server, keeps the Valency MCP tools, and records no spend."""
         self.cli = cli
+        self.endpoint = endpoint or {}
         self.literature_tools = ["mcp__plugin_valency_valency"] if literature_tools is None else literature_tools
         self.max_budget = max_budget_usd_per_call
         self.timeout = timeout_s
@@ -72,7 +78,8 @@ class ClaudeCLI:
     def run(self, prompt: str, model: str, system: str | None = None, schema: dict | None = None,
             use_literature_tools: bool = False, max_turns: int | None = None,
             max_budget_usd: float | None = None) -> LLMResult:
-        limits = [n for n in (max_budget_usd, self.max_budget) if n is not None]
+        free = bool(self.endpoint.get("free"))
+        limits = [] if free else [n for n in (max_budget_usd, self.max_budget) if n is not None]
         if any(n <= 0 or not math.isfinite(n) for n in limits):
             return LLMResult(None, "", model, error="No valid call budget remaining.")
         # Stream events expose tool_use + tool_result. A final result alone is
@@ -97,11 +104,17 @@ class ClaudeCLI:
             cmd += ["--max-turns", str(max_turns)]
         if limits:
             cmd += ["--max-budget-usd", str(min(limits))]
+        env = None
+        if self.endpoint.get("base_url"):
+            env = dict(os.environ, ANTHROPIC_BASE_URL=self.endpoint["base_url"],
+                       ANTHROPIC_AUTH_TOKEN=os.environ.get(self.endpoint.get("token_env", ""), self.endpoint.get("token", "none")),
+                       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+            env.pop("ANTHROPIC_API_KEY", None)
         t0 = time.monotonic()
         with tempfile.TemporaryDirectory() as cwd:
             try:
                 p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                                   timeout=self.timeout, cwd=cwd)
+                                   timeout=self.timeout, cwd=cwd, env=env)
             except subprocess.TimeoutExpired:
                 return LLMResult(None, "", model, seconds=time.monotonic() - t0,
                                  error="Claude CLI timed out; spend unknown.")
@@ -129,7 +142,8 @@ class ClaudeCLI:
         data = out.get("structured_output") if isinstance(out.get("structured_output"), dict) else _extract_json(text)
         result = LLMResult(
             data=data if isinstance(data, dict) else None, text="" if use_literature_tools else text,
-            model=model, cost_usd=float(out.get("total_cost_usd") or 0.0),
+            # Claude Code prices unknown models with Anthropic rates; a self-hosted server costs nothing.
+            model=model, cost_usd=0.0 if free else float(out.get("total_cost_usd") or 0.0),
             input_tokens=int(u.get("input_tokens") or 0), output_tokens=int(u.get("output_tokens") or 0),
             cache_read_tokens=int(u.get("cache_read_input_tokens") or 0),
             cache_write_tokens=int(u.get("cache_creation_input_tokens") or 0),
