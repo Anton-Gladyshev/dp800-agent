@@ -115,6 +115,8 @@ class EvidenceTests(unittest.TestCase):
             ("**SEM ferrite segmentation** [article](https://doi.org/10.1234/example)", "10.1234/example",
              "doi:10.1234/example"),
             ([dict(PAPER, arxiv_id="2301.12345")], "https://arxiv.org/abs/2301.12345", "arxiv:2301.12345"),
+            ([dict(PAPER, arxiv_id="2301.12345v2")], "2301.12345", "arxiv:2301.12345"),
+            ([dict(PAPER, id="2301.12345")], "2301.12345v1", "arxiv:2301.12345"),
             ([dict(PAPER, id="W_123abc")], "https://hub.valency.io/works/W_123abc", "valency:W_123abc"),
             ([dict(PAPER, url="https://journals.example/paper")], "https://journals.example/paper",
              "https://journals.example/paper"),
@@ -123,6 +125,13 @@ class EvidenceTests(unittest.TestCase):
                 r, _ = invoke(transcript(result, [dict(CARD, doi_or_url=identifier)]))
                 self.assertIsNone(r.error)
                 self.assertEqual(r.verified_cards[0]["source_id"], expected)
+
+    def test_upstream_comment_search_records_its_own_link(self):
+        tool = TOOL.replace("semantic_search_papers", "search_by_comments")
+        url = "https://zenodo.org/records/12345"
+        r, _ = invoke(transcript([dict(PAPER, comments="Associated dataset " + url)], tool=tool))
+        self.assertEqual(r.tools_used, [tool])
+        self.assertEqual(r.verified_cards[0]["verified_urls"], [url])
 
     def test_proposal_and_mock_separation(self):
         self.assertTrue(citation_errors([], [CARD], True))

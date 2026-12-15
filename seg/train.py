@@ -13,6 +13,7 @@ import torch
 
 from . import config as C
 from . import ledger
+from .decision import diagnostic_means
 from .data import CropSampler, data_signature, dataset_stats, load_split
 from .infer import predict_sample
 from .metrics import evaluate
@@ -96,7 +97,8 @@ def train_one_seed(cfg: dict, seed: int, data: dict, device: str, log=print):
         if step % b["val_every"] == 0 or step == b["steps"]:
             r = evaluate_model(model, data["val"], cfg, stats, device, n_classes)
             lv = loss.item()
-            history.append({"step": step, "loss": lv, "val_miou": r["miou"]})
+            history.append({"step": step, "loss": lv, "val_miou": r["miou"],
+                            "val_frac_mae_pp": r["frac_mae_pp"], **diagnostic_means([r])})
             log(f"  seed {seed} step {step}/{b['steps']} loss {lv:.4f} val mIoU {r['miou']:.4f}")
             if best_res is None or r["miou"] > best:
                 best, best_res = r["miou"], r
@@ -136,6 +138,7 @@ def run_candidate(cfg: dict, arm: str, tag: str, runs_dir: str = "runs", meta: d
             "val_miou_mean": float(m.mean()), "val_miou_std": float(m.std(ddof=1)) if len(m) > 1 else 0.0,
             "val_miou_seeds": m.tolist(),
             "val_frac_mae_mean": float(f.mean()),
+            **diagnostic_means([r["val"] for r in seeds]),
             "val_iou_per_class": {k: float(np.mean([r["val"]["iou"][k] for r in seeds])) for k in seeds[0]["val"]["iou"]},
             "diagnostics": seeds[int(np.argsort(m)[len(m) // 2])]["val"]["diagnostics"],  # median seed
         })

@@ -6,7 +6,9 @@ import json
 import os
 import socket
 from pathlib import Path
+import time
 
+from scripts.check_weights import check_selected
 from seg.execution import request_identity, check_result, write_json
 
 
@@ -26,12 +28,24 @@ def execute(request):
         check_result(json.loads(result.read_text()), identity)
         print(f"Already finished: {result}")
         return
-    from seg.train import run_candidate
     claim = folder / "worker.lock"
     with claim.open("x") as f:
         json.dump(dict(host=socket.gethostname(), pid=os.getpid(), slurm_job=os.getenv("SLURM_JOB_ID")), f)
     try:
+        start = time.monotonic()
+        try:
+            check_selected(cfg)
+        except Exception as exc:
+            # Report a failed trial so the controller can recover. Do not start a GPU job
+            # with random initialization when a specific pretrained encoder was requested.
+            message = f"Encoder preflight failed: {type(exc).__name__}: {exc}"
+            write_json(result, {**identity, "status": "failed", "error": message,
+                                "architecture": cfg["model"]["arch"],
+                                "wall_seconds": time.monotonic() - start, "job_id": os.getenv("SLURM_JOB_ID")})
+            print(f"{arm}/{tag}: {message}")
+            return
         # Never pass LLM responses or authorisation data to training jobs.
+        from seg.train import run_candidate
         s = run_candidate(cfg, arm, tag, str(folder.parent.parent), save_weights=True, record=False)
         if s.get("status") == "failed" and s.get("data_signature") is None:
             s["data_signature"] = identity["data_signature"]

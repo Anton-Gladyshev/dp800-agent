@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 from . import evidence
 
+NO_MATCHING_PAPER = "No card title and paper identifier matched the Valency responses."
+
 
 @dataclass
 class LLMResult:
@@ -75,7 +77,8 @@ class ClaudeCLI:
             return LLMResult(None, "", model, error="No valid call budget remaining.")
         # Stream events expose tool_use + tool_result. A final result alone is
         # insufficient to prove that papers came from a live tool invocation.
-        cmd = [self.cli, "-p", prompt, "--model", model, "--no-session-persistence", "--tools", ""]
+        # Feed long evidence and history via stdin to avoid the Windows command-line size limit.
+        cmd = [self.cli, "-p", "--model", model, "--no-session-persistence", "--tools", ""]
         if system:
             cmd += ["--system-prompt", system]
         if schema:
@@ -97,7 +100,8 @@ class ClaudeCLI:
         t0 = time.monotonic()
         with tempfile.TemporaryDirectory() as cwd:
             try:
-                p = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout, cwd=cwd)
+                p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                                   timeout=self.timeout, cwd=cwd)
             except subprocess.TimeoutExpired:
                 return LLMResult(None, "", model, seconds=time.monotonic() - t0,
                                  error="Claude CLI timed out; spend unknown.")
@@ -145,7 +149,7 @@ class ClaudeCLI:
             if not result.error and not result.retrievals:
                 result.error = "No successful Valency paper tool call. Check server name and authorization."
             elif not result.error and not result.verified_cards:
-                result.error = "No card title and paper identifier matched the Valency responses."
+                result.error = NO_MATCHING_PAPER
             result.data = {"cards": result.verified_cards} if not result.error else None
         return result
 
@@ -156,12 +160,12 @@ class MockLLM:
     PROPOSALS = [
         {"changes": {"loss.name": "ce_dice", "loss.dice_weight": 0.5},
          "hypothesis": "boundary errors dominate; overlap-based loss should sharpen phase boundaries",
-         "evidence_ids": ["E1"], "expected_effect": "+0.01 mIoU"},
+         "evidence_ids": ["E1"], "target_metric": "miou", "expected_effect": "+0.01 mIoU"},
         {"changes": {"aug.gamma": 0.2, "aug.brightness_contrast": 0.2},
          "hypothesis": "etching contrast varies between images", "evidence_ids": ["E2"],
-         "expected_effect": "lower fraction error on dark images"},
+         "target_metric": "fraction_mae_pp", "expected_effect": "lower fraction error on dark images"},
         {"changes": {"infer.tta": "flip"}, "hypothesis": "cheap TTA smooths predictions",
-         "evidence_ids": ["E3"], "expected_effect": "+0.005 mIoU"},
+         "evidence_ids": ["E3"], "target_metric": "miou", "expected_effect": "+0.005 mIoU"},
     ]
 
     def __init__(self):

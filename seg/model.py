@@ -1,54 +1,60 @@
 """Model and loss construction."""
 from __future__ import annotations
 
+import io
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+from .weights import approved_digest, verified_bytes, weight_path
 
 IGNORE = 255
 
 
 def build_model(cfg: dict, n_classes: int) -> nn.Module:
     m = cfg["model"]
+    digest = approved_digest(m, cfg.get("weight_inventory", {}))
     if m["arch"] == "TinySmoke":
         # Offline CPU smoke tests only. No pretrained weights or SMP required.
         return nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.ReLU(), nn.Conv2d(4, n_classes, 1))
     import segmentation_models_pytorch as smp
-    w = m.get("encoder_weights")
-    smp_weights = "imagenet" if w == "imagenet" else None
+    # Always construct offline. Even the SMP ImageNet cache can silently fall back to a download.
     arch = "Unet" if m["arch"] == "AttentionUnet" else m["arch"]
-    model = smp.create_model(arch, encoder_name=m["encoder"], encoder_weights=smp_weights,
+    model = smp.create_model(arch, encoder_name=m["encoder"], encoder_weights=None,
                              in_channels=3, classes=n_classes)
     if m["arch"] == "AttentionUnet":
         from .attention import AttentionDecoder
         model.decoder = AttentionDecoder(model.decoder, model.encoder.out_channels)
         model.name = f"attention-unet-{m['encoder']}"
-    if w in ("micronet", "image-micronet"):
-        _load_microscopynet(model, m["encoder"], w)
+    if digest is not None:
+        path = weight_path(m["encoder"], m["encoder_weights"])
+        load_encoder(model.encoder, verified_bytes(path, digest))
     return model
 
 
-def _load_microscopynet(model, encoder: str, kind: str) -> None:
-    """MicroNet / ImageNet->MicroNet encoder weights (Stuckner et al., NASA).
-    Compute nodes are often offline, so a copy fetched by the resource step is used first:
-    $DP800_MICRONET_DIR (default data/external/microscopynet)/<file name of the URL>."""
-    import os
-    from pathlib import Path
-    from .weights import microscopynet_url
-    url = microscopynet_url(encoder, kind)
-    local = Path(os.environ.get("DP800_MICRONET_DIR", "data/external/microscopynet")) / url.rsplit("/", 1)[1]
-    if local.is_file():
-        state = torch.load(local, map_location="cpu", weights_only=False)
-    else:
-        import torch.utils.model_zoo as model_zoo
-        state = model_zoo.load_url(url, map_location="cpu")
-    state = state.get("state_dict", state) if isinstance(state, dict) else state
-    state = {k.removeprefix("module."): v for k, v in state.items()}
-    state = {k: v for k, v in state.items() if not k.startswith(("fc.", "classifier.", "last_linear."))}
-    # nn.Module.load_state_dict directly: SMP encoders override it and return nothing.
-    missing, unexpected = nn.Module.load_state_dict(model.encoder, state, strict=False)
-    if missing or unexpected:  # SMP encoders have no classifier head
-        raise RuntimeError(f"MicroNet weights do not fit {encoder}: missing {missing[:5]}, unexpected {unexpected[:5]}")
+def load_encoder(encoder: nn.Module, data: bytes) -> None:
+    """Strictly load an offline torchvision-style ResNet checkpoint. No pickle fallback."""
+    obj = torch.load(io.BytesIO(data), map_location="cpu", weights_only=True)
+    state = obj.get("state_dict", obj) if isinstance(obj, dict) else None
+    if not isinstance(state, dict) or not state:
+        raise ValueError("Expected an encoder state_dict")
+    cleaned = {}
+    for name, value in state.items():
+        if not isinstance(name, str) or not isinstance(value, torch.Tensor):
+            raise ValueError("Encoder state_dict entries must be named tensors")
+        name = name.removeprefix("module.")
+        if name.startswith(("fc.", "classifier.", "last_linear.")):
+            continue
+        if name in cleaned:
+            raise ValueError(f"Duplicate checkpoint tensor {name}")
+        if value.device.type != "cpu" or value.layout != torch.strided or value.is_quantized:
+            raise ValueError(f"Unsupported checkpoint tensor {name}")
+        if value.is_floating_point() and not torch.isfinite(value).all():
+            raise ValueError(f"Nonfinite checkpoint tensor {name}")
+        cleaned[name] = value
+    # Bypass encoder overrides which discard the return value or silently drop keys.
+    nn.Module.load_state_dict(encoder, cleaned, strict=True)
 
 
 class Combined(nn.Module):

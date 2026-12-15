@@ -3,6 +3,7 @@
 python -m scripts.log_effort --arm B1 --minutes 25 --what "read 2 papers on boundary losses, chose ce_dice"
 """
 import argparse
+import math
 
 from seg import ledger
 from seg.execution import require_open
@@ -13,13 +14,16 @@ def main():
     ap.add_argument("--arm", required=True)
     ap.add_argument("--minutes", type=float, required=True)
     ap.add_argument("--what", required=True)
+    ap.add_argument("--phase", choices=["setup", "research"], default="research",
+                    help="Separate initial configuration from recurring research effort")
     ap.add_argument("--who", default="")
     ap.add_argument("--runs", default="runs")
     a = ap.parse_args()
     require_open(a.runs)
-    if a.minutes < 0:
-        ap.error("Minutes cannot be negative")
-    ledger.append(a.runs, {"kind": "effort", "arm": a.arm, "minutes": a.minutes, "what": a.what, "who": a.who})
+    if not math.isfinite(a.minutes) or a.minutes < 0:
+        ap.error("Minutes must be finite and nonnegative")
+    ledger.append(a.runs, {"kind": "effort", "arm": a.arm, "phase": a.phase, "minutes": a.minutes,
+                           "what": a.what, "who": a.who})
     print("logged")
 
 

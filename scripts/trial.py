@@ -25,7 +25,7 @@ def main():
     if a.arm == "B1":
         b0 = C.load(Path(a.runs) / "B0/baseline/config.yaml")
         baseline(b0, a.runs)
-        for k in ("data", "seeds", "budget", "selection"):
+        for k in ("data", "seeds", "budget", "selection", "weight_inventory"):
             if cfg.get(k) != b0.get(k):
                 ap.error(f"{k} must match B0")
         changes = {k: v[1] for k, v in C.diff(b0, cfg).items()}

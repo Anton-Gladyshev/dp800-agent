@@ -10,9 +10,9 @@ class FindDataTest(unittest.TestCase):
         self.assertIsNone(find_data.arxiv_id({"doi_or_url": "10.1016/j.matdes.2024.113031"}))
 
     def test_only_open_licenses_are_downloaded(self):
-        for lic in ("MIT", "cc-by-4.0", "CC0-1.0", "Apache-2.0", "BSD-3-Clause"):
+        for lic in ("MIT", "cc-by-4.0", "CC BY 4.0", "CC0-1.0", "Apache-2.0", "BSD-3-Clause"):
             self.assertTrue(find_data.OPEN.match(lic), lic)
-        for lic in ("NOASSERTION", "other", "proprietary", ""):
+        for lic in ("NOASSERTION", "other", "proprietary", "CC-BY-NC-4.0", "CC BY-ND", "mit-like", ""):
             self.assertFalse(find_data.OPEN.match(lic), lic)
 
     def test_tool_repositories_are_not_data(self):

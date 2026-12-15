@@ -86,7 +86,7 @@ def evaluate(gts: list[np.ndarray], preds: list[np.ndarray], names: list[str], n
         "frac_bias_pp": float(np.mean(errs)),
         "confusion": cm.tolist(),
         "diagnostics": {
-            "error_rate_boundary_band": float(band_err / max(band_n, 1)),
+            "error_rate_boundary_band": float(band_err / band_n) if band_n else None,
             "error_rate_interior": float(in_err / max(in_n, 1)),
             "share_of_errors_in_boundary_band": float(band_err / max(total_err, 1)),
             "small_island_recall": float(isl_hits / isl_tot) if isl_tot else None,

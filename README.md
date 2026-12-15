@@ -50,7 +50,7 @@ python -m scripts.report --runs runs --out report
 python -m scripts.validation_panels --runs runs
 ```
 
-The first command establishes B0 once and registers two preplanned B1 trials, `unetpp` and `attention_unet`. These count toward the researcher-led budget if the team adopts them. Use a separate `--runs architecture_pilot` directory for an exploratory comparison outside B1. Add `--resume` to collect a staged job or continue an interrupted comparison. Keep one controller per run directory.
+The first command establishes B0 once and registers two preplanned B1 trials, `unetpp` and `attention_unet`. These count toward the researcher-led budget if the team adopts them. Use a separate `--runs architecture_pilot` directory for an exploratory comparison outside B1. Add `--resume` to collect a staged job or continue an interrupted comparison. Keep one controller per arm. Once you stage or dispatch a run, the controller requires `--stage` or `--runner` on subsequent submissions.
 
 Open `report/architecture_trials.csv` for every variant, including rejected trials. It includes validation mIoU, seed variation, martensite IoU, phase-fraction MAE, time, parameter count and peak allocated GPU memory. The optional panels place all three predictions and error maps beside the same validation field in `runs/architecture_panels/seed_0/`. Choose a different trained seed with `--seed`. No test data are needed for these comparisons.
 
@@ -60,18 +60,19 @@ Open `report/architecture_trials.csv` for every variant, including rejected tria
 |---|---|
 | B0 | Shared U-Net baseline |
 | B1 | Team-selected trials with rationale and effort logs |
-| B2 | One Claude model for diagnosis, literature retrieval and proposal |
-| B3 | Fixed task-based model choices for diagnosis, literature retrieval and proposal |
-| B2-noLit | B2 diagnosis and proposal without the literature search |
+| B2 | One Claude model for diagnosis, Valency literature and resource searches, and proposal |
+| B3 | The same Valency workflow with separate model choices for each task |
+| B2-noLit | The same weight inventory and model as B2 with literature and resource discovery disabled |
 
 B2, B3 and B2-noLit start independently from B0. Avoid copying B1 results into agent prompts. If you skip the architecture comparison, first run `python -m scripts.trial --config configs/b0.yaml --arm B0 --tag baseline`. For an additional human-selected trial, use a unique tag and record the actual rationale and time.
 
 ```bash
 python -m scripts.trial --config configs/b0.yaml --arm B1 --tag loss01 --set loss.name=ce_dice --note "Test an overlap term for missed islands"
+python -m scripts.log_effort --arm B1 --phase setup --minutes 10 --what "Configured the experiment environment"
 python -m scripts.log_effort --arm B1 --minutes 15 --what "Reviewed validation errors and evaluated a loss change"
 ```
 
-The effort command above is an example. Replace the entries with measured minutes for each arm. Log setup separately. Keep training budgets and literature access comparable, and include unsuccessful trials.
+Replace the example entries with measured minutes for each arm. Use `--phase setup` for one-time work. The default `research` covers recurring work. Record measured zeroes explicitly. Missing logs stay blank. With the default three iterations per agent, plan a third human trial after the two architecture variants or set all three agents to two iterations before starting. Keep access to the same literature available to B1. Retain unsuccessful trials.
 
 On the connected controller, set up [Claude Code and the Valency plugin](https://github.com/valency-oss/valency-connectors#claude-code) in user scope. The CLI starts from a temporary directory, so project-only sign-in may be insufficient. Check the server prefix in the agent YAML files. The following commands invoke an external service and can consume credits. The literature check expects a successful tool response and a matching title and paper identifier.
 
@@ -86,18 +87,25 @@ Use those last three commands as written only if the controller also has a train
 
 The agent sends configuration, validation diagnostics including sample IDs, and research queries to the configured services. Use approved, non-sensitive IDs. It does not send SEM images. B2/B3 stop if evidence cannot be verified. Cards and tool-result hashes establish retrieval, while the scientific interpretation still needs review. See `runs/<arm>/evidence.jsonl`, `history.jsonl` and the controller ledger.
 
-## Data and pretrained weights through Valency
+## How Valency guides an experiment
 
-The literature arms (B2, B3) also search Valency for data and weights in every iteration (`resources: true` in the agent YAML). The step is implemented in `agent/resources.py` and `scripts/find_data.py`.
+1. The agent diagnoses validation errors using the current model, measured changes, earlier hypotheses and cited papers from its own history. It can revisit a failed hypothesis or investigate a new error pattern.
+2. B2 and B3 must retrieve papers through Valency and cite at least one current verified paper in each proposal. A card records the reported reading level, method, finding, limitation and suggested change. Title and identifier matching confirms retrieval. Check the paper before treating the model's interpretation as fact.
+3. A second Valency search uses filtered and unfiltered queries, similar papers, citations and author comments. The controller checks dataset links against the matching tool record, retrieved arXiv or publisher material, or an explicit DataCite relationship. Resource IDs, paper IDs, source hashes and separate paper and dataset titles appear in `runs/<arm>/resources.json`. A URL written only by the model cannot authorize a download.
+4. The proposal commits to a hypothesis, expected effect and one target metric before dispatch. The worker only receives the configuration and experiment identity. Validation measures mIoU, fraction MAE in percentage points, small-island recall and boundary error. The decision records how the target changed and separately whether the candidate qualified for selection. Failed jobs leave the hypothesis untested.
+5. The next iteration uses these observations, including rejected ideas. Each agent keeps its own `evidence.jsonl`, `history.jsonl` and resumable proposal. No test images or test metrics enter this process.
 
-1. **Valency search.** After the literature step, the agent runs a second Valency call with a materials-science filter (`category=cond-mat.mtrl-sci`) and the papers citing the DP800 dataset paper. The queries combine the current diagnosis with data-oriented defaults. Only papers whose title and identifier match a live Valency response are kept, including OpenAlex IDs from the citation graph.
-2. **Link following** (no LLM). For each new paper the step reads the arXiv metadata and HTML full text, or the publisher page for a DOI, and collects GitHub, Zenodo, Figshare, Kaggle, NIST, Mendeley and Hugging Face links. GitHub, Zenodo and Figshare entries are resolved through their public APIs to a license, a size and a file list. General tool repositories such as PyTorch or LaTeXML are skipped.
-3. **Fetch.** Sources with an open license (CC-BY, CC0, MIT, BSD, Apache, GPL) are downloaded into `resource_dir` (default `data/external`) on the machine that trains, up to `resource_max_gb`. On a remote worker set `fetch_runner` (or `--fetch-runner`), for example `hpc/icesheet/jump_fetch.cmd`, which downloads on the worker's login node because compute nodes are often offline. Sources without a license or behind a login, such as Kaggle, are recorded but never fetched. Each download gets a `SOURCE.json` with the Valency paper ID, URL and license.
-4. **Use.** Every resource gets a stable ID (`R1`, `R2`, ...) in `runs/<arm>/resources.json`. The propose step sees the list and may use a fetched resource by citing its R ID together with a literature card. The NASA MicroNet repository is recognised, and its ResNet-34/50 encoder weights are fetched into `data/external/microscopynet/`, so `model.encoder_weights: micronet` or `image-micronet` becomes a valid change. External datasets are listed for provenance; their label sets differ from ferrite/martensite, so they are not added to training.
+## Pretrained weights and resource discovery
 
-`allow_pretrained_changes: true` is required for any weight change. ImageNet weights must be cached on the worker as well (`HF_HOME` and `TORCH_HOME` in `hpc/icesheet/worker_env.sh`). B2-noLit has no Valency access and therefore no Valency-sourced resources.
+**Matched comparison.** Keep `weight_policy: fixed` in all three agent files. The default B0 inventory is empty, so all arms start with random initialization. To permit pretrained candidates, prepare the files and run the [worker inventory check](HPC.md#optional-offline-encoder-inventory) **before B0**. Copy that config to the controller. All arms can choose from the same exact files, including B2-noLit. B2 and B3 can still search Valency and cache discoveries for future runs.
 
-The same stages can be run by hand:
+**Separate exploration.** Use a fresh run directory, its own B0 and `weight_policy: discovery` with B2 or B3 to make newly discovered weights eligible during the loop. Each new pair requires a matching fetched resource ID, a verified hash and a paper citation. This mode combines literature and resource access. Keep it separate from the B2-noLit comparison.
+
+ResNet-34 and ResNet-50 support local ImageNet, MicroNet and ImageNet-to-MicroNet checkpoints. The controller validates the complete encoder and weight pair, including inherited choices. The worker verifies file bytes and validates the tensor keys and shapes before training. Compute nodes never download missing weights.
+
+The agent fetches eligible weights only when fetching is enabled. With `--stage` or `--runner`, a separate `--fetch-runner` or YAML `fetch_runner` is required for downloads. Otherwise the resource search collects metadata. Dataset downloads require `fetch_datasets: true`. External data never enter the DP800 split. The transfer cap is per fetch invocation across files and includes weights. Completed downloads have a `SOURCE.json` record and checksums. Review the source and terms for each planned use.
+
+For manual discovery run the first command on the controller. Inspect the results, then copy `literature_data/sources.json` to the same relative path on the worker before optionally downloading eligible sources.
 
 ```bash
 python -m scripts.find_data --search --follow --out literature_data          # controller (needs Claude Code + Valency)
@@ -106,17 +114,19 @@ python -m scripts.find_data --download data/external --out literature_data   # w
 
 ## Continuous runs and attribution
 
-An agent arm can run open-ended: set a large `iterations` and a `max_total_usd` cap in its YAML. Each round repeats diagnosis, the Valency literature and resource steps, a proposal, training and the acceptance test. To stop after the current round, create `runs/<arm>/STOP`; restart later with `--resume`. Run a no-literature control (B2-noLit) next to it, then measure what Valency contributed:
+For continuous experiments set the same high `iterations` limit in each agent YAML and set `max_total_usd` per arm. To stop after a round, create `runs/<arm>/STOP`. The current proposal finishes before the controller records the stop. To continue before final handoff, remove the marker and repeat the original command with `--resume`. Compare a completed literature arm with B2-noLit using the automatic reports or run the standalone command.
 
 ```bash
 python -m scripts.attribution --runs runs --arm B2 --control B2-noLit
 ```
 
-A gain counts as Valency-specific only when the control never reached the same setting or the change used a resource found through Valency.
+The attribution table identifies papers, cited resources and complete configurations also evaluated by the control. It distinguishes missing control results from attempted alternatives. Unique settings describe search coverage. Causal claims require more evidence. For an estimate of the literature effect, compare B2 with B2-noLit at matched cost and trial counts using the fixed inventory.
 
 ## Freeze decisions and evaluate once
 
-The best checkpoint for each seed uses validation mIoU. Across trials the candidate must improve mean validation mIoU by more than `selection.accept_margin` (0.003 by default). This is a selection rule, not a significance test. All validation and test scores use the original mask resolution. Probabilities are resized before classification. Ignored pixels are excluded. Report signed martensite area bias and mean absolute error in percentage points alongside per-phase precision, recall and IoU.
+Each seed keeps the checkpoint with the highest validation mIoU. The supplied B0 config requires a gain greater than 0.003 in mean validation mIoU over the incumbent. Martensite fraction MAE can increase by at most 0.25 percentage points versus **both** the incumbent and B0. This prevents a series of small accepted increases from accumulating. Set `selection.accept_margin` and `selection.max_frac_mae_increase_pp` before B0. The latter can be set to `null` to use only mIoU. These are selection rules. Statistical significance requires a separate analysis.
+
+Validation and test scores use the original mask resolution. Probabilities are resized before classification. Ignored pixels are excluded. Report signed martensite area bias and mean absolute error in percentage points alongside per-phase precision, recall and IoU.
 
 Only after all planned decisions are final, run the following on the host with the saved weights. Include only completed arms. With separate HPC and controller folders, first hand over the ledger as described in [HPC.md](HPC.md).
 
@@ -127,4 +137,6 @@ python -m scripts.report --runs runs --out report
 
 Test access is logged before reading the images. A completed evaluation is skipped on repetition. An interrupted attempt requires investigation before an explicit, recorded `--force` override. The evaluator loads saved checkpoints and reuses B0 results when an arm retained the baseline. A selected model and its reported validation and test metrics share the same source tag.
 
-Deliver `report/report.md`, the CSV files and plot, `runs/<arm>/final_test/`, selected configurations, weights, code, environment versions, references and the experiment ledger. The seven internal fields support a limited comparison. Avoid generalization claims across materials or imaging conditions.
+The report includes `experiments.csv` with hypotheses, references, expected and observed effects, measured changes and decisions. `progress.png` tracks selected validation mIoU by trial, recorded GPU hours and LLM spend. Research minutes saved versus B1 appear only where both arms have effort logs. After final evaluation the report copies a matching field from the existing prediction panels, without accessing the raw test set again.
+
+Deliver the report directory, `runs/<arm>/final_test/`, selected configurations, weights, code, environment versions, references and the experiment ledger. The seven internal fields support a limited comparison. Avoid generalization claims across materials or imaging conditions.

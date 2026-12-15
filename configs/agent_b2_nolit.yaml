@@ -9,5 +9,6 @@ backend: claude_cli
 cli: claude
 max_budget_usd_per_call: 3.0
 max_total_usd: 60
-allow_pretrained_changes: true   # imagenet must be cached on the worker; micronet needs a fetched resource
-resources: false       # no Valency in this arm, so no Valency-sourced data either
+allow_pretrained_changes: true
+weight_policy: fixed  # exactly the same B0 inventory as B2 and B3, without paper retrieval
+resources: false

@@ -13,34 +13,50 @@ The controller sends a small JSON training request and receives a summary. The w
 
 Unzip into a **fresh** directory on each machine. Run commands from the extracted `dp800_agent` folder. Use Python 3.10–3.12. On the workstation install `python -m pip install -r requirements-controller.txt`. Add Matplotlib there only if you want to generate reports locally. The architecture comparison itself requires no LLM or plugin.
 
-On the HPC, follow the server installation and data preparation in [README.md](README.md). Use a project or scratch location visible from login and compute nodes. The defaults use random weights and require no model downloads. Follow local rules for installing packages and allocating compute. Preserve the environment with `python -m pip freeze > environment.txt`.
+On the HPC, follow the server installation and data preparation in [README.md](README.md). Use a project or scratch location visible from login and compute nodes. Follow local rules for installing packages and allocating compute. Preserve the environment with `python -m pip freeze > environment.txt` inside the training environment.
 
-Copy the finalized `configs/b0.yaml` and `data/split.json` from the HPC to the controller at the same relative paths. The data root in the configuration should be the path used by the worker. The controller does not need the raw images. Keep both copies of the manifest identical.
+The default B0 trains from random initialization. To include pretrained encoders, complete the offline weight check in step 2 **before B0**. Then copy the finalized `configs/b0.yaml` and `data/split.json` from the HPC to the controller at the same relative paths. Use the worker's data root and keep both copies of the manifest identical. Raw images and model weights stay on the worker.
 
 ## 2. Configure the scheduler
 
 **Slurm is an example.** For other schedulers, use the manual handoff below.
 
-- Edit `hpc/worker_env.sh` on the cluster to activate your Python environment and load any required modules. The templates use [Slurm environment isolation](https://slurm.schedmd.com/sbatch.html) with `--export=NIL`. Set paths explicitly. If your site uses a different export policy, adapt the submission command to its requirements.
+- Use the worker's optional `hpc/.env.worker` for local paths, Python activation or module setup. [Slurm environment isolation](https://slurm.schedmd.com/sbatch.html) with `--export=NIL` discards ordinary submit-shell variables. Build and GPU jobs load this Git-ignored Bash file from the project root through `hpc/site_env.sh`. Keep credentials out of it.
 - Set your project account, partition, GPU request, CPU count, memory and wall time in the relevant `hpc/*.sbatch` headers. The training template requests one GPU, six CPUs, 48 GiB host RAM and four hours **per candidate across all seeds**. These are starting values. The scripts reject CPU fallback on GPU jobs.
-- If extraction stripped executable permissions, run `chmod +x hpc/*.sh hpc/*.sbatch`.
+- If extraction stripped executable permissions, run `chmod +x hpc/*.sh hpc/*.sbatch hpc/icesheet/*.sh hpc/icesheet/*.sbatch` on POSIX systems.
 - On the workstation, use your existing SSH alias and specify the remote project root. Replace the sample values. The SSH helpers assume Bash, a simple absolute path without spaces, and permission to run `sbatch` through SSH.
 
 ```bash
 export DP800_HOST=my-cluster
 export DP800_REMOTE=/scratch/mygroup/dp800_agent
+# Optional login host which can SSH to DP800_HOST in batch mode
+# export DP800_JUMP=my-gateway
 ```
 
-If both processes share one project tree and the controller can call `sbatch` directly, leave both variables unset and skip the ledger transfer in step 4.
+Training, optional fetching and final handoff all follow this route. If both processes share one project tree and the controller can call `sbatch` directly, leave all three SSH variables unset and skip the ledger transfer in step 4.
+
+### Optional offline encoder inventory
+
+The worker looks for trusted ImageNet files such as `data/external/imagenet/resnet34.pth` and original NASA filenames under `data/external/microscopynet/`. To move both directories, set `DP800_RESOURCE_DIR` in `hpc/.env.worker`. Individual overrides use `DP800_IMAGENET_DIR` and `DP800_MICRONET_DIR`. The worker loads only local checkpoints approved in the inventory. Missing files and digest mismatches fail the requested experiment.
+
+If you intend to use these files, verify their origin and run the following in the worker's Python environment. For Apptainer use the container command in the Windows and V100 section. Skip this step if you have no pretrained files.
+
+```bash
+source hpc/site_env.sh
+python -m scripts.check_weights --update-config configs/b0.yaml
+python -m scripts.check_weights --check-config configs/b0.yaml
+```
+
+Keep the same inventory for every comparison arm. Use a fresh run directory if the files, split or baseline change.
 
 ## 3. Submit from the controller
 
-The first command launches the matched architecture experiment. It runs B0 once and two B1 variants. The controller waits for one batch at a time. Leave the session running. The three agent commands are optional and use Claude credits. Complete the Valency setup in the README first.
+The first command launches the matched architecture experiment. It runs B0 once and two B1 variants. The controller waits for one batch at a time. Leave the session running. The three agent commands are optional and use Claude credits. Complete the Valency setup in the README first. These examples allow worker-side weight caching over SSH. Omit both `--fetch-runner` options for a metadata-only search, including when you use a shared tree without SSH.
 
 ```bash
 python -m scripts.compare_architectures --runner hpc/slurm_runner.sh
-python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh
-python -m agent.loop --agent-config configs/agent_b3.yaml --runner hpc/slurm_runner.sh
+python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/icesheet/jump_fetch.sh
+python -m agent.loop --agent-config configs/agent_b3.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/icesheet/jump_fetch.sh
 python -m agent.loop --agent-config configs/agent_b2_nolit.yaml --runner hpc/slurm_runner.sh
 ```
 
@@ -48,9 +64,17 @@ For B0 alone, run `python -m scripts.trial --config configs/b0.yaml --arm B0 --t
 
 An optional synthetic pipeline check on a GPU is available as `sbatch --export=NIL hpc/smoke.sbatch`. It trains on generated images in a separate directory and makes no live LLM calls. It is independent of the real benchmark.
 
+### Worker downloads and exploratory runs
+
+The matched comparison uses `weight_policy: fixed`. B2 and B3 can cache newly discovered weights, but the B0 inventory determines which checkpoints are eligible for the comparison. The defaults enable `fetch_resources` and leave `fetch_datasets` off. Discovered datasets remain separate from the benchmark.
+
+For a separate exploratory run, copy an agent YAML, set `weight_policy: discovery` and choose a new `runs` directory with its own B0. Pass the same training and fetch runners shown above. Keep these exploratory scores separate from the fixed-inventory comparison.
+
+The controller passes `resource_max_gb` and `resource_dir` to the remote fetcher. Use a relative directory such as `data/external` that matches `DP800_RESOURCE_DIR` on the worker. The login node needs permission to download, a Python 3 interpreter named `python3` and access to the shared project tree. The helper requires a worker host even when the controller can submit directly. With `--stage` or `--runner` and neither CLI nor YAML fetch runner, automatic resource downloads stay off.
+
 ## 4. Finish on the HPC
 
-Complete the experiment and effort logs first. In the **separate SSH directory** setup, run `bash hpc/push_final.sh runs` once from the controller. It copies the ledger and arm selections, refuses to overwrite an existing remote ledger, and marks local runs as handed off. Existing weights stay on the HPC.
+Complete all experiments and effort logs first. In the **separate SSH directory** setup, run `bash hpc/push_final.sh runs` once from the controller. This transfers only the ledger and agent selections using the configured direct or two-hop route. The worker stages the transfer, checks for conflicting selections and installs the ledger last without replacing an existing ledger. Success creates `runs/handed_off` on the controller. After a disconnect, inspect the worker ledger before retrying. Keep any existing worker test records.
 
 After freezing all choices, submit from the **HPC project root**. Keep just the completed arms in the command. The held-out test is a final evaluation, never a tuning step.
 
@@ -75,11 +99,26 @@ When ready for final evaluation, transfer `runs/ledger.jsonl` and each agent's `
 
 ## Windows controller with a jump host and Apptainer workers
 
-This layout was tested with a Windows workstation as the controller, a login node as the SSH jump host and a Slurm cluster of V100 nodes (icesheet) as the worker. The files are in `hpc/icesheet/`.
+This template connects a Windows workstation to a Slurm cluster of V100 nodes (icesheet) through an optional SSH jump host. The files are in `hpc/icesheet/`. The bridge tests use local stand-ins for SSH and Slurm. Confirm site settings before submitting jobs.
 
-**Worker.** V100 GPUs need PyTorch kernels for `sm_70`, and older drivers only accept CUDA 11.x builds. Build the container once with `sbatch hpc/icesheet/build.sbatch`. It uses `dp800-cu118.def` (PyTorch 2.7.1 + CUDA 11.8, SMP 0.5.0, timm 1.0.22). Fakeroot builds fail on network file systems, so the script builds in node-local `/tmp`. On the worker copy, replace `hpc/worker_env.sh` and `hpc/train.sbatch` with the files from `hpc/icesheet/`. The environment file runs every `python` call inside the container. Set `DP800_SIF` and `DP800_BIND` if your paths differ. The training header requests one V100, four CPUs and `--gres-flags=disable-binding`. Without that flag, Slurm leaves a GPU idle when the CPU cores tied to it are taken by other jobs. Change the partition and GPU type for your site.
+**Worker.** The V100 template targets `sm_70` using PyTorch 2.7.1 with CUDA 11.8, SMP 0.5.0 and timm 1.0.22. On the worker copy, replace `hpc/worker_env.sh` and `hpc/train.sbatch` with their versions from `hpc/icesheet/`. Configure the account, partition and GPU type for your site, including the final and validation jobs. The training header requests one V100, four CPUs and `--gres-flags=disable-binding`.
 
-**Line endings.** A Windows checkout can have CRLF line endings, which break the shell scripts on the worker (`set: pipefail: invalid option name`). Copy the code with `git archive HEAD` or run `sed -i 's/\r$//'` on `hpc/*.sh hpc/*.sbatch` after copying.
+For custom paths, create `hpc/.env.worker` on the HPC with your site's settings. The bind mount must cover the project and any external checkpoint directories.
+
+```bash
+DP800_SIF=/testpool/ops/user/Container/dp800/dp800-cu118.sif
+DP800_BIND=/testpool
+DP800_RESOURCE_DIR=data/external
+```
+
+Launch the build once with `sbatch hpc/icesheet/build.sbatch`. It uses a temporary directory on the node. After the build completes, training and evaluation use the same image and binding. To scan optional weights on CPU with the example paths above, run these from the HPC project root.
+
+```bash
+source hpc/site_env.sh
+apptainer exec -B "$DP800_BIND" "$DP800_SIF" python -m scripts.check_weights --update-config configs/b0.yaml
+```
+
+**Line endings.** The repository sets LF for Bash, Slurm and Apptainer files. If you see `set: pipefail: invalid option name` on a worker copied from an older Windows checkout, convert all shell and batch scripts in both `hpc/` and `hpc/icesheet/` to LF.
 
 **Controller.** Python cannot execute `.sh` files on Windows. Use `hpc/icesheet/jump_runner.cmd`, which calls Git Bash. It accepts Windows-style request paths and reaches the worker through an optional jump host.
 
@@ -89,9 +128,12 @@ $env:DP800_JUMP = "hpc"        # SSH alias of the jump host, omit for a direct c
 $env:DP800_HOST = "user@worker-login.example.org"
 $env:DP800_REMOTE = "/testpool/ops/user/dp800_agent"
 python -m scripts.compare_architectures --config configs/b0.yaml --runs runs --runner hpc/icesheet/jump_runner.cmd
+python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/icesheet/jump_runner.cmd --fetch-runner hpc/icesheet/jump_fetch.cmd
 ```
 
-If you export these variables from Git Bash instead of PowerShell, also set `MSYS2_ENV_CONV_EXCL=DP800_REMOTE`. Otherwise Git Bash rewrites `/testpool/...` into a Windows path when Python inherits it, and the runner fails with exit status 2. Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake for the whole run: each trial holds an SSH connection open while `sbatch --wait` runs. The three agent arms only append to the shared ledger, and each writes its own arm folder, so they can run as three parallel controllers once B0 exists.
+Use the same runners with `configs/agent_b3.yaml`. For `configs/agent_b2_nolit.yaml` use the training runner alone. Once every intended arm and effort entry is complete, run `.\hpc\icesheet\push_final.cmd runs` from PowerShell. Submit the final evaluation on the worker as described in step 4.
+
+If you export these variables from Git Bash instead of PowerShell, also set `MSYS2_ENV_CONV_EXCL=DP800_REMOTE`. Otherwise Git Bash rewrites `/testpool/...` into a Windows path when Python inherits it, and the runner fails with exit status 2. Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake while `sbatch --wait` holds the SSH connection open. After B0, the three agent controllers can run in parallel on a filesystem that supports file locking. Use one controller per arm. Keep the same runner flags when adding `--resume`.
 
 **Interrupted jobs.** If a queued trial is cancelled, its controller exits. Move `runs/<arm>/<tag>/submitted` and `submission.log` aside on the worker, then repeat the controller command with `--resume`. A stored proposal is reused, so the LLM is not called again.
 

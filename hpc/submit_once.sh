@@ -1,6 +1,7 @@
 #!/bin/bash
 # Protect against duplicate jobs after disconnection. Controller calls this on the submission host.
 set -euo pipefail
+umask 077
 req=$1
 dir=$(dirname "$req")
 if [[ -s "$dir/summary.json" ]]; then exit 0; fi

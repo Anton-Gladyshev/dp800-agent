@@ -2,12 +2,11 @@
 
 Three stages, each usable on its own:
 
-1. ``--search``   Valency (via Claude Code, like the agent's literature step): semantic search restricted to
-                  materials science (cond-mat.mtrl-sci) plus the papers citing the dataset paper. Only papers
+1. ``--search``   Valency (via Claude Code) with filtered and unfiltered semantic searches, citation and
+                  similar-paper lookups, and author comments. Only papers
                   whose title and identifier match a live Valency response are kept.
-2. ``--follow``   Link following, no LLM: for each paper read the arXiv metadata and HTML full text (when
-                  available) and collect GitHub, Zenodo, Figshare, Kaggle, NIST and Mendeley links. GitHub and
-                  Zenodo entries are resolved through their public APIs to a license, a size and file list.
+2. ``--follow``   Resolve public links found in matched records, arXiv, publisher pages and DataCite.
+                  Resolve GitHub, Zenodo and Figshare metadata through their public APIs.
 3. ``--download`` Fetch the sources whose license is open (CC-BY/CC0/MIT/BSD/Apache/GPL) up to a size cap.
                   Kaggle and anything needing a login or an unknown license is listed, never fetched.
 
@@ -19,14 +18,19 @@ python -m scripts.find_data --follow --download data/external --out literature_d
 from __future__ import annotations
 
 import argparse
-import html
+from contextlib import contextmanager
+import hashlib
+import http.client
 import json
+import os
 import re
+import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from agent.evidence import RESOURCE_URL as LINK, resource_urls
 
 DATASET_PAPER = "arXiv:2401.01147"  # Zenodo 11224127, the DP800 benchmark source
 QUERIES = [
@@ -39,12 +43,14 @@ QUERIES = [
     "grain boundary segmentation micrograph dataset open source",
     "EBSD SEM correlative phase segmentation steel labels",
 ]
-OPEN = re.compile(r"^(cc-?by|cc0|cc-zero|mit|bsd|apache|gpl|lgpl|mpl|odc|unlicense|isc)", re.I)
-LINK = re.compile(r"https?://(?:www\.)?(github\.com|zenodo\.org|doi\.org/10\.5281/zenodo|figshare\.com|"
-                  r"kaggle\.com|materialsdata\.nist\.gov|data\.mendeley\.com|huggingface\.co)"
-                  r"""[^\s\\"'<>)\]},;]*""", re.I)
+# Exact supported identifiers, including Figshare's spaced CC names.
+# Prefix matching would mistakenly accept CC-BY-NC, CC-BY-ND and custom terms.
+OPEN = re.compile(
+    r"^(?:cc[- ]?by(?:[- ](?:1\.0|2\.0|2\.5|3\.0|4\.0))?|cc(?:0|-zero)(?:[- ]1\.0)?|mit|"
+    r"bsd(?:-[23]-clause)?|apache(?:-2\.0)?|l?gpl(?:-(?:2\.0|2\.1|3\.0)(?:-only|-or-later)?)?|"
+    r"mpl-2\.0|odc-by-1\.0|unlicense|isc)\Z", re.I)
 UA = {"User-Agent": "dp800-agent-find-data/1.0"}
-WEIGHT_ENCODERS = ("resnet34", "resnet50")  # encoders in agent/schema.py with MicroNet weights
+MICRONET_REPO = "https://github.com/nasa/pretrained-microscopy-models"
 # General tools that papers cite or that arXiv HTML pages link to. They are not data or weights.
 SKIP = re.compile(r"github\.com/(brucemiller/LaTeXML|fchollet/keras|keras-team|pytorch|tensorflow|qubvel/"
                   r"segmentation_models|scikit-learn|opencv|numpy|matplotlib|huggingface/transformers|MIC-DKFZ/nnUNet|PLOS/|"
@@ -56,25 +62,33 @@ def _get(url: str, timeout: int = 30, accept: str | None = None) -> bytes | None
     req = urllib.request.Request(url, headers=dict(UA, **({"Accept": accept} if accept else {})))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read()
-    except (urllib.error.URLError, TimeoutError, ValueError):
+            body = r.read(16 * 1024**2 + 1)
+            return body if len(body) <= 16 * 1024**2 else None
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 
 def _json(url: str):
     b = _get(url, accept="application/json")
     try:
-        return json.loads(b) if b else None
+        data = json.loads(b) if b else None
+        return data if isinstance(data, (list, dict)) else None
     except ValueError:
         return None
 
 
 # ---------------------------------------------------------------- stage 1: Valency
+def paper_record(card: dict) -> dict:
+    """Keep the live retrieval evidence separate from LLM interpretations."""
+    return {k: card.get(k) for k in ("title", "year", "doi_or_url", "source_id", "tool",
+                                      "tool_use_id", "result_sha256", "verified_urls")}
+
+
 def search_prompt(queries: list[str], seed: str) -> str:
     return f"""Use the Valency research-paper tools to find papers that RELEASE labelled micrograph data or
 pretrained models usable for segmenting steel or metal microstructures (SEM or optical: dual-phase steel,
 martensite, ferrite, bainite, carbides, grain boundaries, metallography; microscopy-pretrained encoders).
-Use several Valency tools, not only one:
+Use multiple Valency tools.
 - semantic_search_papers for each query {json.dumps(queries)}, once with category "cond-mat.mtrl-sci" and once
   with no category, so PubMed records from data journals (Scientific Data, Data in Brief) are included;
 - find_similar_papers seeded with {seed} and with the best steel dataset paper you find;
@@ -86,7 +100,8 @@ corpus use its openalex_work_id URL verbatim. Never invent papers or links.
 Return up to 8 papers most likely to share data or weights as evidence cards, preferring dataset papers. In
 "finding" quote any data or code hint from the abstract or comments verbatim (URLs exactly as given), or
 write "no data hint". In "suggested_change" say how the data or weights could help a 2-class
-ferrite/martensite U-Net."""
+ferrite/martensite U-Net. Set basis to title, abstract or methods according to what you read.
+Include the reported method and a limitation for DP800. Use "unknown" for unavailable details."""
 
 
 def search(model: str, tools: list[str], rounds: list[list[str]]) -> list[dict]:
@@ -102,129 +117,187 @@ def search(model: str, tools: list[str], rounds: list[list[str]]) -> list[dict]:
             key = c.get("source_id") or c["doi_or_url"]
             if key not in seen:
                 seen.add(key)
-                papers.append({k: c.get(k) for k in ("title", "year", "doi_or_url", "source_id", "finding", "tool")})
+                papers.append(paper_record(c))
     return papers
 
 
 # ---------------------------------------------------------------- stage 2: link following
-def arxiv_id(p: dict) -> str | None:
-    for s in (p.get("source_id") or "", p.get("doi_or_url") or ""):
+def arxiv_id(p: dict, versioned: bool = False) -> str | None:
+    for s in (p.get("doi_or_url") or "", p.get("source_id") or ""):
         if re.match(r"(doi:|https?://(dx\.)?doi\.org/)?10\.\d{4,9}/", s, re.I):
             continue  # a DOI such as 10.1016/j.matdes.2024.113031 contains arXiv-like digits
-        m = re.search(r"(?<![\d.])(\d{4}\.\d{4,5})(v\d+)?(?!\d)|([a-z\-]+/\d{7})", s, re.I)
+        m = re.fullmatch(r"(?:arxiv:\s*|https?://(?:www\.)?arxiv\.org/(?:abs|pdf)/)?"
+                         r"(\d{4}\.\d{4,5}|[a-z\-]+/\d{7})(v\d+)?(?:\.pdf)?", s, re.I)
         if m:
-            return m.group(1) or m.group(3)
+            return m.group(1) + ((m.group(2) or "") if versioned else "")
     return None
-
-
-def _clean(url: str) -> str:
-    url = re.sub(r"(\\[nrt]|\s)+$", "", html.unescape(url)).rstrip(".")
-    return url.split("#")[0]
 
 
 def _doi(p: dict, texts: list[str]) -> str | None:
-    """The paper's DOI from the card, or from the arXiv metadata (journal DOI)."""
-    raw = p.get("doi_or_url") or p.get("source_id") or ""
-    m = re.match(r"(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)", raw, re.I)
-    if m:
-        return m.group(1)
-    for t in texts:
-        m = re.search(r"<arxiv:doi[^>]*>(10\.[^<]+)</arxiv:doi>", t)
-        if m:
-            return m.group(1)
+    raw = p.get("source_id") or p.get("doi_or_url") or ""
+    doi = re.fullmatch(r"(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[-._;()/:a-z0-9]+)", raw, re.I)
+    if doi:
+        return doi.group(1)
+    for text in texts:
+        doi = re.search(r"<arxiv:doi[^>]*>(10\.\d{4,9}/[-._;()/:a-z0-9]+)</arxiv:doi>", text, re.I)
+        if doi:
+            return doi.group(1)
     return None
 
 
-def datasets_citing(doi: str) -> list[str]:
-    """Data records (Figshare, Zenodo, institutional repositories) that DataCite links to this paper DOI."""
+def _datacite(doi: str):
+    """Check each record's actual relationship. Search matches alone are insufficient."""
     q = urllib.parse.quote(f'relatedIdentifiers.relatedIdentifier:"{doi}"', safe=":")
-    d = _json(f"https://api.datacite.org/dois?query={q}&page%5Bsize%5D=10")
-    out = []
-    for x in (d or {}).get("data", []):
-        a = x.get("attributes", {})
-        if a.get("types", {}).get("resourceTypeGeneral") in ("Dataset", "Collection", "Software", "Image", None):
-            out.append(a.get("url") or f"https://doi.org/{a.get('doi')}")
-    return out
+    data = _json(f"https://api.datacite.org/dois?query={q}&page%5Bsize%5D=10")
+    records = (data.get("data") or []) if isinstance(data, dict) else []
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("attributes"), dict):
+            continue
+        attr = record["attributes"]
+        if (attr.get("types") or {}).get("resourceTypeGeneral") not in ("Dataset", "Collection", "Software", "Image", None):
+            continue
+        for rel in attr.get("relatedIdentifiers") or []:
+            if not isinstance(rel, dict):
+                continue
+            linked = re.sub(r"^(?:doi:|https?://(?:dx\.)?doi\.org/)", "", str(rel.get("relatedIdentifier")), flags=re.I)
+            if (linked.casefold() != doi.casefold() or str(rel.get("relatedIdentifierType")).upper() != "DOI"
+                    or not rel.get("relationType")):
+                continue
+            url = attr.get("url") or f"https://doi.org/{attr.get('doi')}"
+            if attr.get("doi") and isinstance(url, str) and re.fullmatch(r"https?://[\w.-]+/[^\s?#@]+", url):
+                digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+                yield url, digest, {"paper_doi": doi, "record_doi": attr.get("doi"), "relation": rel["relationType"]}
+            break
+
+
+def datasets_citing(doi: str) -> list[str]:
+    return [url for url, _, _ in _datacite(doi)]
+
+
+def _origins(p: dict) -> dict[str, list[dict]]:
+    """Map each URL to the particular retrieval(s) that contain that URL."""
+    found = {}
+    source_id = p.get("source_id") or p.get("doi_or_url")
+
+    def add(url, kind, digest, document, **fields):
+        if SKIP.search(url) or re.search(r"github\.com/(?:[^/]+)?$|/issues|/sponsors", url):
+            return
+        item = dict(kind=kind, source_id=source_id, document=document, sha256=digest, url=url, **fields)
+        if item not in found.setdefault(url, []):
+            found[url].append(item)
+
+    if (p.get("tool_use_id") and p.get("tool") and p.get("source_id")
+            and re.fullmatch("[0-9a-f]{64}", p.get("result_sha256") or "")):
+        for u in p.get("verified_urls") or []:
+            if isinstance(u, str) and resource_urls(u) == [u]:
+                add(u, "Valency record", p["result_sha256"], source_id,
+                    tool=p["tool"], tool_use_id=p["tool_use_id"])
+
+    aid = arxiv_id(p, versioned=True)
+    metadata = []
+
+    def inspect(kind, document):
+        body = _get(document)
+        if not body:
+            return
+        text = body.decode("utf8", "replace")
+        if kind == "arXiv metadata":
+            metadata.append(text)
+        digest = hashlib.sha256(body).hexdigest()
+        for url in resource_urls(text):
+            add(url, kind, digest, document)
+
+    if aid:
+        inspect("arXiv metadata", f"https://export.arxiv.org/api/query?id_list={aid}")
+        inspect("arXiv HTML full text", f"https://arxiv.org/html/{aid}")
+    doi = _doi(p, metadata)
+    if doi:
+        if not aid:
+            inspect("publisher landing page", f"https://doi.org/{doi}")
+        for url, digest, record in _datacite(doi):
+            add(url, "DataCite", digest, record["record_doi"], **record)
+    return found
 
 
 def links_for(p: dict) -> tuple[list[str], list[str]]:
-    texts, seen_in = [p.get("finding") or ""], []
-    aid = arxiv_id(p)
-    if aid:
-        meta = _get(f"http://export.arxiv.org/api/query?id_list={aid}")
-        if meta:
-            texts.append(meta.decode("utf8", "replace")); seen_in.append("arXiv metadata")
-        full = _get(f"https://arxiv.org/html/{aid}")
-        if full:
-            texts.append(full.decode("utf8", "replace")); seen_in.append("arXiv HTML full text")
-    doi = _doi(p, texts)
-    if doi and not aid:
-        page = _get(f"https://doi.org/{doi}")
-        if page:
-            texts.append(page.decode("utf8", "replace")); seen_in.append("publisher landing page")
-    found = []
-    if doi:
-        linked = datasets_citing(doi)
-        if linked:
-            seen_in.append("DataCite records linked to the paper DOI")
-        found += linked
-    for t in texts:
-        for m in LINK.finditer(t):
-            u = _clean(m.group(0))
-            if u not in found and not SKIP.search(u) and not re.search(r"github\.com/(?:[^/]+)?$|arxiv|/issues|/sponsors", u):
-                found.append(u)
-    return found, seen_in
+    found = _origins(p)
+    return list(found), sorted({o["kind"] for origins in found.values() for o in origins})
+
+
+def _figshare(article_id):
+    art = _json(f"https://api.figshare.com/v2/articles/{article_id}") or {}
+    lic = (art.get("license") or {}).get("name")
+    files = [{"key": f["name"], "size": f["size"], "url": f["download_url"], "license": lic,
+              "article_id": article_id, "checksum": "md5:" + f["computed_md5"] if f.get("computed_md5") else None}
+             for f in art.get("files", [])]
+    return files, lic, art.get("title")
+
+
+def _canonical(url: str) -> str:
+    gh = re.match(r"https?://(?:www\.)?github\.com/([\w-]+)/([\w.-]+)(?:/|$)", url, re.I)
+    if gh:
+        repo = re.sub(r"\.git$", "", gh.group(2))
+        return f"https://github.com/{gh.group(1)}/{repo}".lower()
+    zen = re.match(r"https?://(?:www\.)?(?:zenodo\.org/records?/|doi\.org/10\.5281/zenodo\.)(\d+)(?:/|$)", url, re.I)
+    if zen:
+        return f"https://zenodo.org/records/{zen.group(1)}"
+    return url
 
 
 def resolve(url: str) -> dict:
     """Resolve a link to {kind, license, size_bytes, files, fetch}."""
+    url = _canonical(url)
     out = {"url": url, "kind": "other", "license": None, "size_bytes": None, "files": [], "fetch": None}
-    gh = re.match(r"https?://(?:www\.)?github\.com/([^/]+)/([^/#?]+)", url, re.I)
-    zen = re.search(r"zenodo\.org/(?:records?|record)/(\d+)|zenodo\.(\d+)", url, re.I)
+    gh = re.fullmatch(r"https://github\.com/([\w-]+)/([\w.-]+)", url)
+    zen = re.fullmatch(r"https://zenodo\.org/records/(\d+)", url)
     if gh:
-        owner, repo = gh.group(1), re.sub(r"\.git$", "", gh.group(2))
+        owner, repo = gh.groups()
         info = _json(f"https://api.github.com/repos/{owner}/{repo}")
-        out.update(kind="github", url=f"https://github.com/{owner}/{repo}")
+        out["kind"] = "github"
         if info:
             out.update(license=(info.get("license") or {}).get("spdx_id"), size_bytes=info.get("size", 0) * 1024,
                        description=info.get("description"), fetch=f"https://github.com/{owner}/{repo}/archive/"
                        f"refs/heads/{info.get('default_branch', 'main')}.zip")
-        if (owner.lower(), repo.lower()) == ("nasa", "pretrained-microscopy-models"):
+        if url == MICRONET_REPO:
             # The repository points to its encoder weights on S3. Fetch the ones our encoders can use.
-            from seg.weights import microscopynet_url
-            out["weights"] = [{"key": microscopynet_url(e, k).rsplit("/", 1)[1], "url": microscopynet_url(e, k)}
-                              for e in WEIGHT_ENCODERS for k in ("micronet", "image-micronet")]
+            from seg.weights import MICRONET_ENCODERS, MICRONET_KINDS, microscopynet_url, weight_filename
+            out["weights"] = [{"key": weight_filename(e, k), "url": microscopynet_url(e, k),
+                               "encoder": e, "kind": k} for e in MICRONET_ENCODERS for k in MICRONET_KINDS]
             out["kind_detail"] = "MicroNet pretrained encoders"
     elif zen:
-        rid = zen.group(1) or zen.group(2)
+        rid = zen.group(1)
         rec = _json(f"https://zenodo.org/api/records/{rid}")
-        out.update(kind="zenodo", url=f"https://zenodo.org/records/{rid}")
+        out["kind"] = "zenodo"
         if rec:
-            files = [{"key": f["key"], "size": f["size"], "url": f["links"]["self"]} for f in rec.get("files", [])]
+            files = [{"key": f["key"], "size": f["size"], "url": f["links"].get("content") or f["links"]["self"],
+                      "checksum": f.get("checksum")} for f in rec.get("files", [])]
             lic = rec.get("metadata", {}).get("license")
             out.update(license=lic.get("id") if isinstance(lic, dict) else lic, files=files,
                        size_bytes=sum(f["size"] for f in files), title=rec.get("metadata", {}).get("title"))
-    elif re.search(r"figshare\.com/collections/.*?/(\d{5,})", url):
-        cid = re.search(r"figshare\.com/collections/.*?/(\d{5,})", url).group(1)
-        col = _json(f"https://api.figshare.com/v2/collections/{cid}") or {}
-        arts = _json(f"https://api.figshare.com/v2/collections/{cid}/articles?page_size=100") or []
-        files = []
-        for a in arts:
-            art = _json(f"https://api.figshare.com/v2/articles/{a['id']}") or {}
-            files += [{"key": f["name"], "size": f["size"], "url": f["download_url"]} for f in art.get("files", [])]
-        lic = (col.get("license") or {}).get("name") or next(
-            ((_json(f"https://api.figshare.com/v2/articles/{a['id']}") or {}).get("license", {}).get("name")
-             for a in arts[:1]), None)
-        out.update(kind="figshare", license=lic, files=files, size_bytes=sum(f["size"] for f in files),
-                   title=col.get("title"))
-    elif re.search(r"figshare\.com/.*?/(\d{5,})", url):
-        aid = re.search(r"figshare\.com/.*?/(\d{5,})", url).group(1)
-        art = _json(f"https://api.figshare.com/v2/articles/{aid}")
-        out.update(kind="figshare")
-        if art:
-            files = [{"key": f["name"], "size": f["size"], "url": f["download_url"]} for f in art.get("files", [])]
-            out.update(license=(art.get("license") or {}).get("name"), files=files,
-                       size_bytes=sum(f["size"] for f in files), title=art.get("title"))
+    elif re.match(r"https?://(?:www\.)?figshare\.com/.*?/(\d{5,})", url):
+        fid = re.search(r"figshare\.com/.*?/(\d{5,})", url).group(1)
+        if "/collections/" in url:
+            collection = _json(f"https://api.figshare.com/v2/collections/{fid}") or {}
+            title = collection.get("title")
+            lic = (collection.get("license") or {}).get("name")
+            arts = _json(f"https://api.figshare.com/v2/collections/{fid}/articles?page_size=100") or []
+            files, licenses = [], {}
+            for article in arts:
+                aid = str(article["id"])
+                items, licenses[aid], _ = _figshare(aid)
+                files.extend(dict(f, key=aid + "_" + f["key"]) for f in items)
+            # Never infer the collection's license from its first article.
+            # Mixed, unavailable or potentially truncated results require review.
+            out["article_licenses"] = licenses
+            unique = set(licenses.values())
+            if not lic and len(unique) == 1:
+                lic = next(iter(unique))
+            if len(arts) >= 100 or not arts or any(not OPEN.match(str(term)) for term in unique):
+                lic = None
+                out["note"] = "Review individual article licenses and collection completeness"
+        else:
+            files, lic, title = _figshare(fid)
+        out.update(kind="figshare", license=lic, files=files, size_bytes=sum(f["size"] for f in files), title=title)
     elif "kaggle.com" in url:
         out.update(kind="kaggle", note="needs a Kaggle login; fetch manually")
     elif "mendeley.com" in url or "nist.gov" in url or "huggingface.co" in url:
@@ -235,9 +308,16 @@ def resolve(url: str) -> dict:
 def follow(papers: list[dict]) -> list[dict]:
     rows = []
     for p in papers:
-        links, seen_in = links_for(p)
+        links = _origins(p)
+        seen_in = sorted({o["kind"] for origins in links.values() for o in origins})
         p["links_found_in"] = seen_in
-        p["sources"] = [resolve(u) for u in links]
+        p["sources"] = []
+        for u, origins in links.items():
+            try:
+                source = resolve(u)
+            except (TypeError, KeyError, ValueError, AttributeError):
+                source = dict(url=u, kind="other", license=None, size_bytes=None, note="unusable source metadata")
+            p["sources"].append(dict(source, origins=origins))
         rows.append(p)
         print(f"{p.get('source_id') or p.get('doi_or_url')}: {len(links)} data/code links ({', '.join(seen_in) or 'abstract only'})")
         time.sleep(1)  # be polite to arXiv
@@ -246,47 +326,191 @@ def follow(papers: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- stage 3: download
 def local_name(url: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "_", url.split("://")[1])[:120]
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", url.split("://")[-1])[:100]
+    return slug + "_" + hashlib.sha256(url.encode()).hexdigest()[:12]
+
+
+def atomic_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        temp = Path(tmp) / "record"
+        with temp.open("w", encoding="utf-8") as f:
+            json.dump(value, f, indent=1)
+        os.replace(temp, path)
+
+
+@contextmanager
+def _cache_lock(dest: Path):
+    """Serialize cache validation and publication, including shared weight files."""
+    with (dest / ".dp800-download.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            if lock.tell() == 0:
+                lock.write(b"0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield  # closing the file also releases the OS lock on process exit
+
+
+def _targets(s: dict, dest: Path, folder: Path) -> list:
+    """Derive destinations locally. Only the known NASA files may enter the shared weight cache."""
+    targets = []
+    if s["kind"] == "github":
+        if not (re.fullmatch(r"https://github\.com/[\w-]+/[\w.-]+", s["url"])
+                and str(s.get("fetch")).startswith(s["url"] + "/archive/")):
+            raise ValueError("invalid GitHub archive URL")
+        targets.append(({"key": "repo.zip", "url": s["fetch"]}, folder / "repo.zip"))
+    else:
+        hosts = {"zenodo": {"zenodo.org"}, "figshare": {"figshare.com", "ndownloader.figshare.com"}}
+        for item in s["files"]:
+            url = urllib.parse.urlsplit(item["url"])
+            if url.scheme != "https" or url.netloc not in hosts[s["kind"]] or url.query or url.fragment:
+                raise ValueError("unexpected file host or signed URL")
+            key = item["key"]
+            if not key or "/" in key or "\\" in key or ":" in key or key.lower() in (".", "..", "source.json"):
+                raise ValueError("invalid source filename")
+            if "license" in item and not OPEN.match(str(item["license"])):
+                raise ValueError("unsupported article license")
+            targets.append((item, folder / key))
+    for w in s.get("weights", []):
+        from seg.weights import microscopynet_url, weight_filename
+        encoder, kind = w["encoder"], w["kind"]
+        if (s["url"].lower() != MICRONET_REPO or w["key"] != weight_filename(encoder, kind)
+                or w["url"] != microscopynet_url(encoder, kind)):
+            raise ValueError("unexpected MicroNet weight")
+        targets.append((w, dest / "microscopynet" / w["key"]))
+    if not targets or len({str(path).casefold() for _, path in targets}) != len(targets):
+        raise ValueError("empty or duplicate source file list")
+    if any(path.is_symlink() or path.parent.is_symlink() for _, path in targets):
+        raise ValueError("refusing symlink in download cache")
+    return targets
+
+
+def _cached(marker, targets, source_url):
+    try:
+        record = json.loads(marker.read_text())
+        items = record["artifacts"]
+        if record["url"] != source_url or len(items) != len(targets):
+            return None
+        for (f, path), item in zip(targets, items):
+            if (item["url"] != f["url"] or item["key"] != f["key"] or item["path"] != path.as_posix()
+                    or item.get("checksum") != f.get("checksum")
+                    or item["size_bytes"] != path.stat().st_size or item["size_bytes"] <= 0
+                    or f.get("size", item["size_bytes"]) != item["size_bytes"]):
+                return None
+            sha = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    sha.update(chunk)
+            if sha.hexdigest() != item["sha256"]:
+                return None
+        return items
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        return None
+
+
+class _Transfer:
+    """A transfer limit shared by every file, including failed attempts and weights."""
+    def __init__(self, max_bytes):
+        self.remaining = max_bytes
+
+    def stream(self, item, path):
+        if self.remaining <= 0 or int(item.get("size") or 0) > self.remaining:
+            raise ValueError("transfer cap reached")
+        sha = hashlib.sha256()
+        checksum = item.get("checksum")
+        if checksum:
+            algorithm, expected = checksum.lower().split(":", 1)
+            if algorithm not in ("md5", "sha1", "sha256", "sha512"):
+                raise ValueError("unsupported published checksum")
+            upstream = hashlib.new(algorithm)
+        size = 0
+        with urllib.request.urlopen(urllib.request.Request(item["url"], headers=UA), timeout=60) as response:
+            length = response.headers.get("Content-Length")
+            length = int(length) if length is not None else None
+            if length is not None and length > self.remaining:
+                raise ValueError("transfer cap reached")
+            if response.headers.get("Content-Type", "").lower().startswith("text/html"):
+                raise ValueError("received an HTML page instead of the requested file")
+            with path.open("wb") as target:
+                while self.remaining:
+                    chunk = response.read(min(1024 * 1024, self.remaining))
+                    if not chunk:
+                        break
+                    self.remaining -= len(chunk)
+                    size += len(chunk)
+                    sha.update(chunk)
+                    if checksum:
+                        upstream.update(chunk)
+                    target.write(chunk)
+            if self.remaining <= 0 and length != size:
+                raise ValueError("transfer cap reached before confirming end of file")
+        if not size or any(n is not None and n != size for n in (length, item.get("size"))):
+            raise ValueError("download length mismatch")
+        if checksum and upstream.hexdigest() != expected:
+            raise ValueError("published checksum mismatch")
+        return {"key": item["key"], "url": item["url"], "sha256": sha.hexdigest(),
+                "size_bytes": size, "checksum": checksum}
+
+
+def _fetch_source(s: dict, entry: dict, dest: Path, budget: _Transfer):
+    folder = Path(entry["dest"])
+    marker = folder / "SOURCE.json"
+    targets = _targets(s, dest, folder)
+    artifacts = _cached(marker, targets, s["url"])
+    status = "already present"
+    if not artifacts:
+        status = "downloaded"
+        # Finish and verify the whole group before publishing any file.
+        artifacts = []
+        with tempfile.TemporaryDirectory(dir=dest) as stage:
+            for i, (f, path) in enumerate(targets):
+                artifact = budget.stream(f, Path(stage) / str(i))
+                artifact["path"] = path.as_posix()
+                artifacts.append(artifact)
+            for i, (_, path) in enumerate(targets):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(Path(stage) / str(i), path)
+    weights = {w["key"] for w in s.get("weights", [])}
+    hashes = {x["key"]: x["sha256"] for x in artifacts if x["key"] in weights}
+    verified = dict(status=status, artifacts=artifacts, weight_sha256=hashes,
+                    size_bytes=sum(f["size_bytes"] for f in artifacts))
+    if status == "downloaded":
+        atomic_json(marker, {**entry, **verified, "source": s})
+    entry.update(verified)
 
 
 def download(rows: list[dict], dest: Path, max_bytes: int) -> list[dict]:
     dest.mkdir(parents=True, exist_ok=True)
-    log, used = [], 0
-    for p in rows:
-        for s in p["sources"]:
-            name = local_name(s["url"])
-            entry = {"paper": p.get("title"), "url": s["url"], "license": s["license"], "dest": str(dest / name)}
-            entry["valency_paper"] = p.get("source_id") or p.get("doi_or_url")
-            if s["kind"] not in ("github", "zenodo", "figshare"):
-                entry["status"] = f"skipped: {s['kind']} ({s.get('note', 'not an API source')})"
-            elif not (s["license"] and OPEN.match(str(s["license"]))):
-                entry["status"] = f"skipped: license {s['license']!r} is not a known open license"
-            elif s["size_bytes"] and used + s["size_bytes"] > max_bytes:
-                entry["status"] = f"skipped: {s['size_bytes']/1e9:.2f} GB exceeds the remaining cap"
-            elif (dest / name / "SOURCE.json").exists() and all(
-                    (dest / "microscopynet" / w["key"]).exists() for w in s.get("weights", [])):
-                entry["status"] = "already present"
-            else:
-                (dest / name).mkdir(parents=True, exist_ok=True)
-                targets = [(s["fetch"], dest / name / "repo.zip")] if s["kind"] == "github" else \
-                    [(f["url"], dest / name / Path(f["key"]).name) for f in s["files"]]
-                # Weights go to one shared folder that the training code reads (seg/model.py).
-                targets += [(w["url"], dest / "microscopynet" / w["key"]) for w in s.get("weights", [])]
-                ok = True
-                for u, target in targets:
+    log, budget = [], _Transfer(max_bytes)
+    with _cache_lock(dest):
+        for p in rows:
+            for s in p["sources"]:
+                paper = p.get("source_id") or p.get("doi_or_url")
+                entry = dict(paper=p.get("title"), url=s["url"], license=s.get("license"),
+                             valency_paper=paper, dest=(dest / local_name(s["url"])).as_posix())
+                before = budget.remaining
+                if s["kind"] not in ("github", "zenodo", "figshare"):
+                    entry["status"] = f"skipped: {s['kind']} is not an API source"
+                elif not OPEN.match(str(s.get("license"))):
+                    entry["status"] = "skipped: unsupported, ambiguous or missing license"
+                elif not paper or not any(o.get("source_id") == paper and _canonical(o.get("url", "")) == s["url"] and
+                                          re.fullmatch(r"[a-f0-9]{64}", o.get("sha256") or "")
+                                          for o in s.get("origins", [])):
+                    entry["status"] = "skipped: missing paper-link evidence"
+                else:
                     try:
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        if not target.exists():
-                            urllib.request.urlretrieve(u, target)
-                    except (urllib.error.URLError, OSError) as e:
-                        ok = False
-                        entry["status"] = f"failed: {e}"
-                if ok:
-                    used += s["size_bytes"] or 0
-                    entry["status"] = "downloaded"
-                    (dest / name / "SOURCE.json").write_text(json.dumps({**entry, "source": s}, indent=1))
-            log.append(entry)
-            print(f"{entry['status']}: {s['url']}")
+                        _fetch_source(s, entry, dest, budget)
+                    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
+                        reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+                        entry["status"] = f"failed: {reason}"
+                entry["transferred_bytes"] = before - budget.remaining
+                log.append(entry)
+                print(f"{entry['status']}: {s['url']}")
     return log
 
 
@@ -321,16 +545,16 @@ def main():
     if a.search:
         rounds = [QUERIES[:3], QUERIES[3:]]
         papers = search(a.model, a.tools.split(","), rounds)
-        (out / "papers.json").write_text(json.dumps(papers, indent=1))
+        atomic_json(out / "papers.json", papers)
     if a.follow:
         papers = json.loads((out / "papers.json").read_text())
         rows = follow(papers)
-        (out / "sources.json").write_text(json.dumps(rows, indent=1))
+        atomic_json(out / "sources.json", rows)
         (out / "sources.md").write_text(markdown(rows))
     if a.download:
         rows = json.loads(Path(a.sources or out / "sources.json").read_text())
         log = download(rows, Path(a.download), int(a.max_gb * 1e9))
-        (out / "download_log.json").write_text(json.dumps(log, indent=1))
+        atomic_json(out / "download_log.json", log)
         if a.json_log:
             print(json.dumps(log))
 

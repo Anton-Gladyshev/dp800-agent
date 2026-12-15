@@ -1,11 +1,9 @@
-"""Resource step of the agent loop: Valency papers -> data and weight links -> open-license fetch on the worker.
-
-Valency returns paper records only. The links to data and weights come from following those papers
-(scripts/find_data.py). Every resource keeps the Valency identifier of the paper it came from.
-"""
+"""Resolve Valency papers to attributed resources and optionally fetch on the training host."""
 from __future__ import annotations
 
 import json
+import math
+import re
 import subprocess
 from pathlib import Path
 
@@ -14,59 +12,111 @@ from scripts import find_data
 from . import prompts
 
 
-def _load(path: Path) -> list[dict]:
-    return json.loads(path.read_text()) if path.exists() else []
+def _merge(known: list[dict], rows: list[dict]) -> list[dict]:
+    by_url = {r["url"]: r for r in known}
+    next_id = max([int(r["id"][1:]) for r in known] + [0]) + 1
+    for p in rows:
+        for s in p["sources"]:
+            old = by_url.get(s["url"])
+            origins = list((old or {}).get("origins", []))
+            origins.extend(o for o in s.get("origins", []) if o not in origins)
+            # Distinct titles for a paper and its linked dataset. Refresh
+            # metadata but never renumber known resources.
+            entry = dict(s)
+            entry.update(id=old["id"] if old else f"R{next_id}",
+                         iter=old["iter"] if old else p["iter"], origins=origins,
+                         title=p.get("title"), resource_title=s.get("title"),
+                         valency_paper=p.get("source_id") or p.get("doi_or_url"),
+                         valency_tool=p.get("tool"), valency_result_sha256=p.get("result_sha256"))
+            by_url[s["url"]] = entry
+            if not old:
+                next_id += 1
+    return list(by_url.values())
+
+
+def _request(resource: dict) -> dict:
+    keys = ("url", "kind", "license", "size_bytes", "fetch", "files", "weights", "origins", "article_licenses")
+    source = {k: resource[k] for k in keys if k in resource}
+    source["title"] = resource.get("resource_title")
+    return dict(title=resource["title"], source_id=resource["valency_paper"], sources=[source])
+
+
+def _record_result(resource: dict, result: dict):
+    status = resource["fetch_status"] = result.get("status", "not attempted")
+    if status not in ("downloaded", "already present"):
+        return
+    artifacts = result.get("artifacts") or []
+    if not artifacts or any(not re.fullmatch("[a-f0-9]{64}", item.get("sha256") or "")
+                            or not item.get("size_bytes") or not item.get("path") for item in artifacts):
+        resource["fetch_status"] = "missing artifact hashes"
+        return
+    by_name = {item["key"]: item for item in artifacts}
+    weights, hashes = [], {}
+    for w in resource.get("weights", []):
+        item = by_name.get(w["key"], {})
+        digest = result.get("weight_sha256", {}).get(w["key"])
+        if not digest or digest != item.get("sha256") or w["url"] != item.get("url"):
+            resource["fetch_status"] = "unverified weight artifact"
+            return
+        hashes[w["key"]] = digest
+        weights.append({**w, **item})
+    resource.update(fetched=True, path=result["dest"], artifacts=artifacts, weight_sha256=hashes)
+    if weights:
+        resource["weights"] = weights
 
 
 def step(call, llm, a, it, queries, hypotheses, arm_dir: Path) -> list[dict]:
-    """Search, follow and fetch. Returns all resources known to this arm, with stable R IDs."""
+    """Record discovery even without downloads. Recheck cache integrity before claiming local availability."""
     store = arm_dir / "resources.json"
-    known = _load(store)
-    by_url = {r["url"]: r for r in known}
+    known = json.loads(store.read_text()) if store.exists() else []
     data_queries = [f"{q} dataset" for q in queries[:2]] + find_data.QUERIES[:2]
     r = call(llm, a, it, "resources", find_data.search_prompt(data_queries, find_data.DATASET_PAPER),
              prompts.LIT_SCHEMA)
-    papers = [{k: c.get(k) for k in ("title", "year", "doi_or_url", "source_id", "finding", "tool")}
-              for c in r.verified_cards]
-    seen_papers = {r.get("valency_paper") for r in known}
-    new = [p for p in papers if (p.get("source_id") or p.get("doi_or_url")) not in seen_papers]
-    rows = find_data.follow(new) if new else []
-    for p in rows:
-        for s in p["sources"]:
-            if s["url"] in by_url:
-                continue
-            res = dict(id=f"R{len(by_url) + 1}", iter=it, title=p.get("title"),
-                       valency_paper=p.get("source_id") or p.get("doi_or_url"), valency_tool=p.get("tool"),
-                       open=bool(s.get("license") and find_data.OPEN.match(str(s["license"]))),
-                       fetched=False, path=None, **s)
-            by_url[s["url"]] = res
-    resources = list(by_url.values())
-    todo = [x for x in resources if x["open"] and not x["fetched"] and x["kind"] in ("github", "zenodo", "figshare")]
+    rows = find_data.follow([find_data.paper_record(c) for c in r.verified_cards])
+    resources = _merge(known, [dict(p, iter=it) for p in rows])
+    todo = []
+    for x in resources:
+        x.update(open=bool(find_data.OPEN.match(str(x.get("license")))), fetched=False, path=None,
+                 artifacts=[], weight_sha256={}, fetch_status="metadata only")
+        for weight in x.get("weights", []):
+            for key in ("sha256", "size_bytes", "path", "checksum"):
+                weight.pop(key, None)
+            # A resource refresh must never replace a checkpoint frozen for an ongoing comparison.
+            digest = a.get("pinned_weights", {}).get(f"{weight.get('encoder')}:{weight.get('kind')}")
+            if digest:
+                weight["checksum"] = "sha256:" + digest
+        if (a.get("fetch_resources", True) and x.get("origins") and x["open"]
+                and x["kind"] in ("github", "zenodo", "figshare")
+                and (x.get("weights") or a.get("fetch_datasets", False))):
+            todo.append(x)
+    find_data.atomic_json(store, resources)
     if todo:
         req = arm_dir / f"fetch_it{it:02d}.json"
-        req.write_text(json.dumps([{"title": x["title"], "source_id": x["valency_paper"], "sources": [
-            {k: v for k, v in x.items() if k not in ("id", "iter", "title", "valency_paper", "valency_tool",
-                                                     "open", "fetched", "path")}]} for x in todo], indent=1))
+        find_data.atomic_json(req, [_request(x) for x in todo])
         log = fetch(a, req)
+        find_data.atomic_json(arm_dir / f"fetch_log_it{it:02d}.json", log)
         for x in todo:
-            st = next((e["status"] for e in log if e["url"] == x["url"]), "not attempted")
-            x["fetch_status"] = st
-            x["fetched"] = st in ("downloaded", "already present")
-            if x["fetched"]:
-                x["path"] = str(Path(a.get("resource_dir", "data/external")) /
-                                find_data.local_name(x["url"])).replace("\\", "/")
-    store.write_text(json.dumps(resources, indent=1))
+            result = next((e for e in log if e.get("url") == x["url"]), {})
+            _record_result(x, result)
+        find_data.atomic_json(store, resources)
     return resources
 
 
 def fetch(a, request: Path) -> list[dict]:
-    """Download on the machine that trains. A fetch runner reaches a remote worker's login node."""
+    """Send the identical transfer budget and cache path to the local or remote worker."""
     runner = a.get("fetch_runner")
+    cap = float(a.get("resource_max_gb", 5))
+    if not math.isfinite(cap) or cap <= 0:
+        raise SystemExit("resource_max_gb must be positive and finite")
+    dest = Path(a.get("resource_dir", "data/external"))
     if not runner:
-        return find_data.download(json.loads(request.read_text()), Path(a.get("resource_dir", "data/external")),
-                                  int(a.get("resource_max_gb", 5) * 1e9))
-    out = subprocess.run([str(Path(runner).resolve()), str(request)], capture_output=True, text=True, timeout=7200)
-    if out.returncode:
-        raise SystemExit(f"Fetch runner failed: {out.stderr[-500:]}")
-    lines = [l for l in out.stdout.splitlines() if l.startswith("[")]
-    return json.loads(lines[-1]) if lines else []
+        return find_data.download(json.loads(request.read_text()), dest, int(cap * 1e9))
+    cmd = [str(Path(runner).resolve()), str(request), "--max-gb", str(cap), "--resource-dir", dest.as_posix()]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=7200, check=True)
+        log = json.loads(next(line for line in reversed(out.stdout.splitlines()) if line.startswith("[")))
+        if not isinstance(log, list) or not all(isinstance(row, dict) for row in log):
+            raise ValueError
+        return log
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"Resource fetch failed ({type(exc).__name__}). No downloads confirmed.") from exc

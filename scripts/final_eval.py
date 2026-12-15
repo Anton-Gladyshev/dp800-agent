@@ -17,10 +17,11 @@ import torch
 from seg import config as C
 from seg import ledger
 from seg.data import data_signature, load_test
+from seg.decision import diagnostic_means
 from seg.infer import predict_sample
 from seg.metrics import evaluate
 from seg.model import build_model
-from scripts.selection import BASELINE, latest_test, selected, trial
+from scripts.selection import BASELINE, latest_test, require_complete, selected, trial
 
 
 def verify(runs, records, source):
@@ -82,6 +83,7 @@ def aggregate(per_seed):
         return float(np.mean(vals))
     scores = [p["miou"] for p in results]
     stats = {
+        **{key.replace("val_", "test_", 1): value for key, value in diagnostic_means(results).items()},
         "test_miou_mean": mean(scores), "test_miou_std": float(np.std(scores, ddof=1)) if len(scores) > 1 else 0.,
         "test_frac_mae_pp": mean([p["frac_mae_pp"] for p in results]),
         "test_frac_bias_pp": mean([p["frac_bias_pp"] for p in results]),
@@ -134,6 +136,7 @@ def run(runs, arms, force=False):
     if os.environ.get("DP800_REQUIRE_CUDA") == "1" and device != "cuda":
         raise RuntimeError("DP800_REQUIRE_CUDA=1 but CUDA is unavailable")
     records = ledger.read(runs)
+    require_complete(runs, records, arms)
     # Resolve all choices before touching any test masks. Always supply aligned B0 panels.
     plan = {arm: selected(runs, arm) for arm in ["B0", *arms]}
     configs = {src: verify(runs, records, src) for src in dict.fromkeys(plan.values())}

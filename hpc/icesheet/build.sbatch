@@ -8,10 +8,13 @@
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
 set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-$PWD}"
+source hpc/site_env.sh
 out=${DP800_SIF:-/testpool/ops/${USER:-$(id -un)}/Container/dp800/dp800-cu118.sif}
 mkdir -p "$(dirname "$out")"
-export APPTAINER_TMPDIR=/tmp/dp800build_$SLURM_JOB_ID
+APPTAINER_TMPDIR=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/dp800build.XXXXXXXX")
+export APPTAINER_TMPDIR
 export APPTAINER_CACHEDIR=${APPTAINER_CACHEDIR:-$(dirname "$out")/cache}
-mkdir -p "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR"
 trap 'rm -rf "$APPTAINER_TMPDIR"' EXIT
+mkdir -p "$APPTAINER_CACHEDIR"
 apptainer build --fakeroot "$out" "${SLURM_SUBMIT_DIR:-$PWD}/hpc/icesheet/dp800-cu118.def"

@@ -6,6 +6,7 @@ not verify an LLM's interpretation of the paper or imply full-text access.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import unicodedata
@@ -18,7 +19,7 @@ READ_TOOLS = (
     "search_by_title", "get_paper_by_id", "get_paper_versions", "find_similar_papers",
     "get_citing_papers", "search_by_author", "search_by_category", "search_by_venue",
     "search_cross_category", "filter_papers_with_doi", "search_by_comments", "filter_by_license",
-    "search_by_venue", "get_author_papers",
+    "get_author_papers",
 )
 
 
@@ -45,6 +46,10 @@ def tool_names(configured: list[str]) -> list[str]:
 _DOI = re.compile(r"10\.\d{4,9}/[-._;()/:a-z0-9]+", re.I)
 _ARXIV = re.compile(r"\d{4}\.\d{4,5}(?:v\d+)?", re.I)
 _WORK = re.compile(r"W_[a-z0-9]+", re.I)
+RESOURCE_URL = re.compile(
+    r"https?://(?:www\.)?(?:github\.com/|zenodo\.org/|doi\.org/10\.5281/zenodo\.|figshare\.com/|"
+    r"kaggle\.com/|materialsdata\.nist\.gov/|data\.mendeley\.com/|huggingface\.co/)"
+    r"[^\s\\\"'<>)\]},;]+", re.I)
 _TOKEN = re.compile(
     r"(?<![\w/])(?:https?://[^\s<>\"'\]\[]+|10\.\d{4,9}/[-._;()/:a-z0-9]+"
     r"|(?:arxiv:\s*)?\d{4}\.\d{4,5}(?:v\d+)?|W_[a-z0-9]+)(?!\w)", re.I)
@@ -84,6 +89,16 @@ def _title(text: str) -> str:
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold()))
 
 
+def resource_urls(text: str) -> list[str]:
+    """Public research links only. Exclude signed links and credentials."""
+    links = []
+    for match in RESOURCE_URL.finditer(html.unescape(text)):
+        url = match.group().split("#")[0].rstrip(".")
+        if len(url) <= 1024 and not re.search(r"[?@\\]|%3f|%40", url, re.I) and url not in links:
+            links.append(url)
+    return links
+
+
 def _sources(payload):
     """Keep JSON papers separate, including JSON inside MCP text blocks."""
     if isinstance(payload, list):
@@ -98,7 +113,13 @@ def _sources(payload):
                       "externalids", "ids", "doiurl", "sourceid", "doiorurl", "valencyid",
                       "openalexworkid", "openalexid", "valencypaperid", "baseid"}
             evidence = [v for k, v in payload.items() if k.lower().replace("_", "") in fields]
-            yield _title(payload["title"]), json.dumps(evidence, ensure_ascii=False), True
+            # Only extract URLs from this paper's own fields, never other
+            # returned papers, references, or the model's paraphrase.
+            parts = [v for k, v in payload.items() if isinstance(v, str) and k.lower().replace("_", "") in {
+                "abstract", "summary", "description", "comment", "comments", "url",
+                "link", "codeurl", "dataurl", "dataseturl", "repositoryurl"}]
+            yield (_title(payload["title"]), json.dumps(evidence, ensure_ascii=False),
+                   True, resource_urls("\n".join(parts)))
         else:
             for k, value in payload.items():
                 if isinstance(value, (list, dict)) or k in ("text", "content", "result"):
@@ -109,25 +130,34 @@ def _sources(payload):
         except ValueError:
             # For plain-text search results require the title in the same paragraph.
             for paragraph in re.split(r"\n\s*\n|\n(?=\s*\d+[.)]\s+)", payload):
-                yield _title(paragraph), paragraph, False
+                yield _title(paragraph), paragraph, False, []
         else:
             if isinstance(decoded, (dict, list)):
                 yield from _sources(decoded)
 
 
-def _matches(title, identifier, sources):
-    for text, raw, structured in sources:
+def _matched_urls(title, identifier, sources):
+    """None means no paper match. [] means it matched without a usable link."""
+    for text, raw, structured, links in sources:
         if structured and title != text:
             continue
         if not structured and f" {title} " not in f" {text} ":
             continue
+        ids = set()
         for match in _TOKEN.finditer(raw):
             token = match.group()
-            if identifier == _identifier(token):
-                return True
-            if token.endswith(")") and token.count(")") > token.count("(") and identifier == _identifier(token[:-1]):
-                return True
-    return False
+            if token.endswith(")") and token.count(")") > token.count("("):
+                token = token[:-1]
+            ids.add(_identifier(token))
+        if identifier in ids:
+            if structured:
+                return links
+            # An ambiguous paragraph can support neither a cross-paper
+            # identifier match nor attribution of a resource to a paper.
+            nonlinks = {i for i in ids if i and not RESOURCE_URL.fullmatch(i)}
+            if nonlinks == {identifier}:
+                return resource_urls(raw)
+    return None
 
 
 def verify(events: list[dict], cards: list[dict], allowed: list[str]) -> tuple[list[dict], list[dict]]:
@@ -178,12 +208,21 @@ def verify(events: list[dict], cards: list[dict], allowed: list[str]) -> tuple[l
         if not identity or not title:
             continue
         for meta, sources in results:
-            if _matches(title, identity, sources):
+            links = _matched_urls(title, identity, sources)
+            if links is not None:
                 meta["matched_source_ids"].append(identity)
                 card = {k: c[k] for k in required}
+                # Optional interpretation fields are model-reported, not
+                # independently validated scientific findings.
+                for k in ("basis", "method", "limitation"):
+                    v = c.get(k)
+                    if (isinstance(v, str) and 0 < len(v.strip()) <= 2000
+                            and (k != "basis" or v in ("title", "abstract", "methods"))
+                            and not re.search(r"https?://\S*[?#@]|\bbearer\s+\S+", v, re.I)):
+                        card[k] = v.strip()
                 card["year"] = c.get("year") if isinstance(c.get("year"), int) else None
                 card.update(source_id=identity, tool=meta["tool"], tool_use_id=meta["tool_use_id"],
-                            result_sha256=meta["result_sha256"], mock=False)
+                            result_sha256=meta["result_sha256"], verified_urls=links, mock=False)
                 verified.append(card)
                 break
     return verified, [meta for meta, _ in results]

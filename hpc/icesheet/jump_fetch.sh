@@ -1,15 +1,26 @@
 #!/bin/bash
-# Fetch runner for the agent's resource step. Compute nodes are often offline, so open-licensed data and
-# weights are downloaded on the worker's login node into data/external. Uses the same variables as
-# jump_runner.sh. Prints the download log as the last JSON line.
+# Run only explicit fetch requests on the login host. JSON travels over stdin.
 set -euo pipefail
-: "${DP800_HOST:?Set DP800_HOST}"
-: "${DP800_REMOTE:?Set DP800_REMOTE}"
+source hpc/remote_env.sh
 req=${1//\\//}
-[[ "$req" =~ ^[A-Za-z0-9][A-Za-z0-9_./-]*\.json$ ]] || { echo "Expected a relative JSON path, got $req" >&2; exit 2; }
-cmd="mkdir -p \$(dirname '$req') && cat > '$req' && python3 -m scripts.find_data --download data/external --sources '$req' --out \$(dirname '$req') --json-log"
-if [[ -n "${DP800_JUMP:-}" ]]; then
-    ssh -o ServerAliveInterval=60 "$DP800_JUMP" "ssh -o BatchMode=yes $DP800_HOST \"cd $DP800_REMOTE && $cmd\"" <"$req"
-else
-    ssh -o ServerAliveInterval=60 "$DP800_HOST" "cd $DP800_REMOTE && $cmd" <"$req"
+shift
+cap=5
+dest=data/external
+while (( $# )); do
+    case "$1" in
+        --max-gb) cap=${2:?Missing --max-gb value} ;;
+        --resource-dir) dest=${2//\\//} ;;
+        *) echo "Unexpected fetch runner argument." >&2; exit 2 ;;
+    esac
+    shift 2
+done
+relative='^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$'
+if ! [[ "$req" =~ $relative && "$req" == */*.json && "$dest" =~ $relative ]]; then
+    echo "Expected simple relative request and resource paths inside the project." >&2
+    exit 2
 fi
+if ! [[ "$cap" =~ ^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ && "${cap%%[eE]*}" =~ [1-9] ]]; then
+    echo "Specify a positive download budget in GB." >&2
+    exit 2
+fi
+dp800_remote bash hpc/receive_fetch.sh "$req" "$cap" "$dest" <"$req"

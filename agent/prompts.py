@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from seg.decision import metrics
 
 TASK = """Task: semantic segmentation of SEM images of DP800 dual-phase steel into ferrite (class 0) and
 martensite (class 1); some pixels are 'ignore'. Both phases look similar in SEM, martensite appears as
@@ -30,8 +31,10 @@ LIT_SCHEMA = {
         "additionalProperties": False,
         "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "year": {"type": ["integer", "null"]},
                        "doi_or_url": {"type": "string"}, "finding": {"type": "string"},
-                       "suggested_change": {"type": "string"}},
-        "required": ["id", "title", "doi_or_url", "finding", "suggested_change"]}}},
+                       "suggested_change": {"type": "string"},
+                       "basis": {"type": "string", "enum": ["title", "abstract", "methods"]},
+                       "method": {"type": "string"}, "limitation": {"type": "string"}},
+        "required": ["id", "title", "doi_or_url", "finding", "suggested_change", "basis", "method", "limitation"]}}},
     "required": ["cards"],
 }
 
@@ -45,9 +48,11 @@ def _hist(history: list[dict], k: int = 12) -> str:
         return "(none yet)"
     rows = []
     for h in history[-k:]:
-        rows.append(json.dumps({"iter": h["iter"], "changes": h["changes"], "status": h["status"],
-                                "val_miou": h.get("val_miou_mean"), "delta_vs_best": h.get("delta"),
-                                "accepted": h.get("accepted"), "error": h.get("error")}, default=str))
+        memory = {key: h.get(key) for key in ("iter", "parent", "changes", "hypothesis", "target_metric",
+                  "expected_effect", "metric_deltas", "hypothesis_outcome", "status", "val_miou_mean",
+                  "accepted", "decision_reason", "error")}
+        memory["references"] = [c.get("source_id") for c in h.get("evidence", [])]
+        rows.append(json.dumps(memory, default=str))
     return "\n".join(rows)
 
 
@@ -60,11 +65,13 @@ Current best config:
 Its validation result (mean over seeds): mIoU {best['val_miou_mean']:.4f} +- {best['val_miou_std']:.4f},
 per-class IoU {json.dumps(best['val_iou_per_class'])}, martensite-fraction MAE {best['val_frac_mae_mean']:.2f} pp.
 Failure diagnostics (median seed): {json.dumps(best['diagnostics'], default=str)}
+Mean metrics over seeds: {json.dumps(metrics(best))}
 
 Previous iterations:
 {_hist(history)}
 
-Identify the most likely causes of the remaining error, then write 1-4 short literature search queries
+Use previous observed effects to revise hypotheses. Distinguish execution failures from negative results.
+Identify a measurable error pattern in these validation diagnostics, then write 1-4 short literature search queries
 (plain keywords, as you would type into a paper search engine) that would find methods addressing them.
 Prefer queries specific to microstructure / SEM / steel segmentation, then general segmentation methods.
 Return JSON: {{"hypotheses": [...], "queries": [...]}}"""
@@ -76,8 +83,9 @@ Use only paper search and lookup tools. Copy titles and identifiers exactly from
 Favour materials-science sources: when a search tool accepts a category, run each query at least once with
 category "cond-mat.mtrl-sci", and use citing or similar-paper lookups on the most relevant steel paper.
 Prefer a DOI. If missing, use the listed arXiv identifier, Valency work ID (W_...) or stable article URL.
-Avoid signed links, query strings and fragments. Read available methods when possible. State in the finding
-whether you saw only a title, an abstract or methods. Never invent papers, effects or identifiers.
+Avoid signed links, query strings and fragments. Read available methods when possible. In basis record only
+what you actually saw (title, abstract, methods). Describe the method and its limitation for transfer to DP800.
+Use "unknown" for unavailable details. Never infer a measured effect from a title or invent identifiers.
 If no evidence is available, return an empty cards array.
 
 Context: {TASK}
@@ -87,7 +95,8 @@ Queries: {json.dumps(queries)}
 For each useful paper write an evidence card: what it found, and the concrete change it suggests for OUR
 pipeline (architecture, encoder/pretraining, loss, augmentation, input scale/contrast, optimiser, test-time
 augmentation, post-processing). Return up to 8 distinct papers with unique card IDs as JSON:
-{{"cards": [{{"id": "E1", "title": ..., "year": ..., "doi_or_url": ..., "finding": ..., "suggested_change": ...}}]}}"""
+{{"cards": [{{"id": "E1", "title": ..., "year": ..., "doi_or_url": ..., "finding": ..., "suggested_change": ...,
+"basis": ..., "method": ..., "limitation": ...}}]}}"""
 
 
 def propose(cfg_part: dict, best: dict, history: list[dict], cards: list[dict], space: str,
@@ -95,14 +104,13 @@ def propose(cfg_part: dict, best: dict, history: list[dict], cards: list[dict], 
     ev = json.dumps(cards, indent=1) if cards else "(no literature in this arm)"
     res = ""
     if resources is not None:
-        listed = [{k: r.get(k) for k in ("id", "title", "url", "kind", "kind_detail", "license", "fetched", "path")}
-                  for r in resources]
+        listed = [{k: r.get(k) for k in ("id", "title", "resource_title", "url", "kind", "kind_detail", "license", "fetched")}
+                  for r in sorted(resources, key=lambda x: not x.get("weights"))[:16]]
         res = f"""
-Data and weight resources found through Valency papers and fetched on the worker when openly licensed:
+Resources linked to Valency papers (discovery does not grant training access):
 {json.dumps(listed, indent=1) if listed else "(none found yet)"}
-Only resources with "fetched": true can be used. model.encoder_weights micronet or image-micronet needs a fetched
-MicroNet resource; cite its R ID in evidence_ids together with a literature card. External datasets are listed for
-provenance only: their label sets differ from ferrite/martensite, so they cannot be added to training here.
+Use only encoder/weight pairs explicitly allowed below. If a pair requires an R ID, include it alongside
+a paper ID. External datasets are for provenance only and cannot be added to training.
 """
     rule = ("Cite at least one relevant card ID from this iteration. Do not invent IDs. If none applies, return no changes."
             if use_literature else "There is no literature access in this arm. Use your own knowledge and return evidence_ids as [].")
@@ -112,6 +120,7 @@ Current best config:
 {json.dumps(cfg_part, indent=1)}
 Best validation: mIoU {best['val_miou_mean']:.4f} +- {best['val_miou_std']:.4f}, fraction MAE {best['val_frac_mae_mean']:.2f} pp.
 Diagnostics: {json.dumps(best['diagnostics'], default=str)}
+Mean validation metrics: {json.dumps(metrics(best))}
 
 Previous iterations (do not repeat a change that was already tried):
 {_hist(history)}
@@ -126,7 +135,10 @@ Editable keys (anything else is fixed):
 {space}
 
 Propose one next experiment. Prefer one change and use at most {max_changes} keys.
-Specify flat dotted keys in changes. Explain how your hypothesis addresses the observed error.
+Specify flat dotted keys in changes. Link the diagnosis to the proposed method and anticipated trade-offs.
+Predeclare one target_metric to improve: miou or small_island_recall (higher), fraction_mae_pp or
+boundary_error (lower). Choose a measured metric. Describe the predicted change in expected_effect.
+The selection rule in the config still requires an mIoU gain and limits increases in fraction MAE.
 {rule}
 Return JSON: {{"changes": {{"dotted.key": value, ...}}, "hypothesis": "...", "evidence_ids": {'["E1"]' if use_literature else '[]'},
-"expected_effect": "..."}}"""
+"target_metric": "...", "expected_effect": "..."}}"""

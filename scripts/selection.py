@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from seg import ledger
+from seg.decision import assess, selection_rules
 
 BASELINE = ("B0", "baseline")
 
@@ -18,8 +19,8 @@ def trial(records, source):
     return matches[0]
 
 
-def improved(score, previous, baseline):
-    return score - previous > baseline.get("meta", {}).get("accept_margin", 0.003)
+def human_decision(candidate, previous, baseline):
+    return assess(candidate, previous, baseline, selection_rules({"selection": baseline.get("meta", {})}))
 
 
 def selected(runs, arm) -> tuple[str, str]:
@@ -32,11 +33,38 @@ def selected(runs, arm) -> tuple[str, str]:
         human = [r for r in rows if r.get("kind") == "trial" and r["arm"] == arm and r["status"] == "ok"]
         winner = base
         for candidate in human:
-            if improved(candidate["val_miou_mean"], winner["val_miou_mean"], base):
+            if human_decision(candidate, winner, base)["accepted"]:
                 winner = candidate
         return winner["arm"], winner["tag"]
     tag = json.loads((Path(runs) / arm / "state.json").read_text())["best_tag"]
     return BASELINE if tag == "it00" else (arm, tag)
+
+
+def require_complete(runs, records, arms):
+    """Check all requested selections before any access to test labels."""
+    for arm in set(arms) - {"B0"}:
+        if arm not in {"B1", "B2", "B3", "B2-noLit"}:
+            raise ValueError(f"Unknown experiment arm {arm}")
+        folder = Path(runs) / arm
+        if (folder / "pending.json").exists():
+            raise ValueError(f"{arm} still has a pending proposal")
+        rows = [r for r in records if r.get("arm") == arm]
+        if arm == "B1":
+            if not any(r["kind"] == "trial" for r in rows):
+                raise ValueError("No B1 trial was attempted")
+            continue
+        events = [r for r in rows if r["kind"] == "iteration"]
+        if not events:
+            raise ValueError(f"{arm} has no completed iterations")
+        state = json.loads((folder / "state.json").read_text())
+        expected = state.get("protocol", {}).get("iterations", len(events))
+        stopped = state.get("stop_reason") in ("budget_exhausted", "operator_stop") and len(events) < expected
+        if (state["iterations"] != len(events) or (len(events) != expected and not stopped) or
+                [e["iter"] for e in events] != list(range(1, len(events) + 1))):
+            raise ValueError(f"Incomplete or inconsistent history for {arm}")
+        winner = next((e["tag"] for e in reversed(events) if e["accepted"]), "it00")
+        if winner != state["best_tag"]:
+            raise ValueError(f"{arm} selection differs from the ledger")
 
 
 def latest_test(records, arm, source):

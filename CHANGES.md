@@ -1,5 +1,19 @@
 # Transfer notes
 
+## 2026-12-15 · Valency-guided experiments and offline HPC execution
+
+This update includes the expanded Valency and DataCite search from `68cec62` and continuous runs and attribution from `96e06a7`. Start in a fresh run directory with the same code on the controller and worker. The settings and research history have changed.
+
+- B2 and B3 keep mandatory Valency paper citations. The agent records method limitations and compares predicted effects with validation results. B2-noLit shares their fixed weight inventory.
+- The default rule requires an mIoU gain above 0.003 and caps the increase in martensite fraction MAE at 0.25 percentage points versus B0 and the current selection. Confirm these pilot settings before B0.
+- Resource links carry source evidence. Checked downloads use staged files, checksums and a transfer cap. Worker initialization uses pinned local tensors. New discoveries can enter an explicitly separate exploratory run.
+- Direct and jump-host transfers share one SSH route through final handoff. The controller protects parallel ledger writes. A staged run cannot resume training on the controller by omitting the runner flags.
+- The report includes measured hypothesis outcomes, research time versus B1, validation progress by GPU hours and LLM cost, and saved comparison panels after final evaluation.
+
+See [HPC.md](HPC.md) for the transfer sequence and [README.md](README.md) for the study design.
+
+## Earlier releases
+
 This revision keeps the existing DP800 experiment design and adds a workstation-to-HPC workflow. Start from a fresh run directory. Earlier ledger files and scaled-mask scores are incompatible with this protocol.
 
 - The matched comparison adds an explicit U-Net++ trial and an Attention U-Net with trainable gates on four ResNet-34 skip paths. Both are also available to the agent.

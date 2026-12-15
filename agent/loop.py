@@ -7,11 +7,17 @@ from pathlib import Path
 import time
 
 from seg import config as C, ledger
-from seg.execution import add_runner, baseline, check_result, request_identity, require_open, submit, write_json
+from seg.decision import TARGETS, assess, metrics, selection_rules
+from seg.execution import (add_runner, baseline, check_result, request_identity, require_dispatch,
+                           require_open, submit, write_json)
 
-from . import prompts, resources as resource_step, schema
+from . import prompts, protocol as research, resources as resource_step, schema
 from .evidence import citation_errors
-from .llm import ClaudeCLI, MockLLM
+from .llm import NO_MATCHING_PAPER, ClaudeCLI, MockLLM
+
+
+class CallFailed(SystemExit):
+    """A model call failed or exhausted its allowance. Further spending requires review."""
 
 
 def spent(a):
@@ -24,7 +30,7 @@ def call(llm, a, it, step, prompt, shape):
     lit = step in ("literature", "resources")  # both use Valency and are verified the same way
     remaining = a["max_total_usd"] - spent(a)
     if remaining <= 0:
-        raise SystemExit(f"{a['arm']} reached the estimated LLM budget. No new call made.")
+        raise CallFailed(f"{a['arm']} reached the estimated LLM budget. No new call made.")
     model = a["models"].get(step.split('_')[0]) or a["models"]["literature"]
     r = llm.run(prompt, model, system=prompts.SYSTEM, schema=shape, use_literature_tools=lit,
                 max_turns=a.get("literature_max_turns", 20) if lit else None,
@@ -34,18 +40,20 @@ def call(llm, a, it, step, prompt, shape):
     ledger.append(a["runs"], dict(kind="llm", arm=a["arm"], iter=it, step=step,
                   **{k: getattr(r, k) for k in keys}))
     if r.error or not isinstance(r.data, dict):
-        raise SystemExit(f"{step} stopped: {r.error or 'missing JSON'}. Check account and cost before --resume.")
+        if step == "resources" and r.retrievals and r.error == NO_MATCHING_PAPER:
+            raise ValueError("No matching resource papers in this iteration")
+        raise CallFailed(f"{step} stopped: {r.error or 'missing JSON'}. Check account and cost before --resume.")
     if lit:
         if not r.retrievals or not r.verified_cards:
-            raise SystemExit("Missing Valency evidence. Fix the connection before --resume.")
+            raise CallFailed("Missing Valency evidence. Fix the connection before --resume.")
         if a["backend"] != "mock" and any(c.get("mock") for c in r.verified_cards):
-            raise SystemExit("Mock cards are forbidden in real runs.")
+            raise CallFailed("Mock cards are forbidden in real runs.")
     return r
 
 
 def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     lit = a["literature"]
-    part = {k: v for k, v in C.trainable_part(cfg).items() if k not in ("budget", "seeds")}
+    part = {k: v for k, v in C.trainable_part(cfg).items() if k not in ("budget", "seeds", "weight_inventory")}
     # Exactly the same diagnosis and context with and without literature.
     d = call(llm, a, it, "diagnose", prompts.diagnose(part, best, history), prompts.DIAGNOSE_SCHEMA).data
     hyps, queries = d.get("hypotheses"), d.get("queries")
@@ -54,23 +62,27 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     cards = []
     if lit:
         r = call(llm, a, it, "literature", prompts.literature(queries, hyps), prompts.LIT_SCHEMA)
-        cards = r.verified_cards
+        # Reserve R<number> for resources, distinct from all literature citations.
+        cards = [c for c in r.verified_cards if not (c["id"].startswith("R") and c["id"][1:].isdigit())]
+        if not cards:
+            raise SystemExit("No usable paper IDs. Use E1, E2, ... for Valency papers.")
         with (arm_dir / "evidence.jsonl").open("a") as f:
             for card in cards:
                 f.write(json.dumps(dict(iter=it, queries=queries, **card)) + "\n")
 
-    found = None
+    found, resource_error = None, None
     if lit and a.get("resources"):
         try:
             found = resource_step.step(call, llm, a, it, queries, hyps, arm_dir)
-        except SystemExit as e:  # a failed data search must not stop the research loop
-            print(f"Resource step skipped: {e}")
-            store = arm_dir / "resources.json"
-            found = json.loads(store.read_text()) if store.exists() else []
+        except CallFailed:
+            raise
+        except (SystemExit, OSError, ValueError) as e:
+            resource_error = str(e)[:500]
+            print(f"Resource step skipped: {resource_error}")
+            found = []  # never approve a new checkpoint using a stale fetch log
 
-    space = schema.describe()
-    if not a.get("allow_pretrained_changes", False):
-        space = "\n".join(line for line in space.splitlines() if not line.startswith("- model.encoder_weights:"))
+    options = research.weight_options(cfg, a, found)
+    space = research.action_space(schema.describe(), a, options)
     prompt = prompts.propose(part, best, history, cards, space, schema.MAX_CHANGES, lit, hypotheses=hyps,
                              resources=found)
     citable = cards + [{"id": r["id"]} for r in (found or []) if r.get("fetched")]
@@ -78,33 +90,38 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
         p = call(llm, a, it, step, prompt, prompts.PROPOSE_SCHEMA).data
         changes, ids = p.get("changes"), p.get("evidence_ids")
         errors = schema.validate(changes) + citation_errors(ids, citable, lit)
-        if lit and isinstance(ids, list) and not set(ids) & {c["id"] for c in cards}:
+        if lit and not errors and not set(ids) & {c["id"] for c in cards}:
             errors.append("cite at least one literature card as well")
-        if not errors and str(changes.get("model.encoder_weights", "")).endswith("micronet"):
-            micronet = {r["id"] for r in (found or []) if r.get("fetched") and r.get("weights")}
-            if not micronet & set(ids):
-                errors.append("MicroNet weights need a cited, fetched MicroNet resource")
+        target = p.get("target_metric")
+        if not isinstance(target, str) or target not in TARGETS or metrics(best)[target] is None:
+            errors.append("choose a measured target_metric from " + ", ".join(TARGETS))
         if not all(isinstance(p.get(k), str) and p[k].strip() for k in ("hypothesis", "expected_effect")):
             errors.append("include hypothesis and expected_effect")
-        if not errors and "model.encoder_weights" in changes and not a.get("allow_pretrained_changes", False):
-            errors.append("pretrained weights are fixed in this run")
         if not errors:
-            cand = C.with_changes(cfg, changes)["model"]
-            if cand["arch"] in ("AttentionUnet", "UnetPlusPlus") and cand["encoder"] != "resnet34":
-                errors.append("Use resnet34 with AttentionUnet and UnetPlusPlus in this experiment")
-        if not errors and C.fingerprint(C.with_changes(cfg, changes)) in tried:
-            errors.append("configuration already tried")
+            try:
+                cand = research.candidate(cfg, changes, ids, a, options)
+                if C.fingerprint(cand) in tried:
+                    errors.append("configuration already tried")
+            except ValueError as e:
+                errors.append(str(e))
         if not errors:
             break
         prompt += f"\nRejected: {json.dumps(changes)}. Reasons: {errors}. Propose again."
     rec = dict(iter=it, changes=changes if isinstance(changes, dict) else {},
                evidence_ids=ids if not errors else [], hypothesis=str(p.get("hypothesis", "")),
+               target_metric=target if isinstance(target, str) else None,
                expected_effect=str(p.get("expected_effect", "")), hypotheses=hyps, queries=queries,
+               weight_policy=a.get("weight_policy", "fixed"), resource_error=resource_error,
+               resource_count=len(found or []), hypothesis_outcome="untested",
                evidence=[c for c in cards if not errors and c["id"] in ids],
                resources=[r["id"] for r in (found or []) if not errors and r["id"] in ids],
+               cited_resources=[{k: r.get(k) for k in ("id", "url", "valency_paper", "weight_sha256", "license")}
+                                for r in (found or []) if not errors and r["id"] in ids],
                mock=a["backend"] == "mock", accepted=False)
     if errors:
         rec.update(status="invalid_proposal", error="; ".join(errors))
+    elif cand.get("weight_inventory") != cfg.get("weight_inventory"):
+        rec["weight_inventory"] = cand["weight_inventory"]
     return rec
 
 
@@ -115,8 +132,6 @@ def main():
     add_runner(parser)
     args = parser.parse_args()
     a = C.load(args.agent_config)
-    if args.fetch_runner:
-        a["fetch_runner"] = args.fetch_runner
     arm, runs = a["arm"], a["runs"]
     require_open(runs)
     if arm not in ("B2", "B3", "B2-noLit") or a.get("literature") is not (arm != "B2-noLit"):
@@ -124,19 +139,19 @@ def main():
     if a["backend"] not in ("mock", "claude_cli"):
         parser.error("Unknown backend")
     cfg0 = C.load(a["base_config"])
+    a["pinned_weights"] = cfg0.get("weight_inventory", {})
     if (cfg0["model"]["arch"] == "TinySmoke") != (a["backend"] == "mock"):
         parser.error("Use the mock backend only with TinySmoke and vice versa.")
-    a["accept_margin"] = cfg0.get("selection", {}).get("accept_margin", 0.003)
+    rules = selection_rules(cfg0)
     start = baseline(cfg0, runs)
+    require_dispatch(runs, args)
     arm_dir = Path(runs) / arm
     state, pending = arm_dir / "state.json", arm_dir / "pending.json"
     if state.exists() and not args.resume:
         parser.error(f"{arm} already exists. Use --resume or new runs.")
     arm_dir.mkdir(parents=True, exist_ok=True)
     # Bind the run to the scientific protocol. Connection and spend controls may be edited on resume.
-    protocol = {k: a.get(k) for k in ("backend", "models", "literature", "accept_margin", "allow_pretrained_changes",
-                                      "resources")}
-    protocol.update(baseline=start["fingerprint"], data_signature=start["data_signature"])
+    protocol = research.prepare(a, args, start)
     if state.exists() and json.loads(state.read_text()).get("protocol") != protocol:
         raise SystemExit("Protocol or data changed. Use a fresh run directory.")
     if not state.exists():
@@ -148,8 +163,8 @@ def main():
         raise SystemExit("Inconsistent iteration order in ledger.")
     tag = next((h["tag"] for h in reversed(history) if h["accepted"]), "it00")
 
-    def snapshot():
-        write_json(state, dict(best_tag=tag, protocol=protocol, iterations=len(history)))
+    def snapshot(stop_reason=None):
+        write_json(state, dict(best_tag=tag, protocol=protocol, iterations=len(history), stop_reason=stop_reason))
         (arm_dir / "history.jsonl").write_text("".join(json.dumps(h) + "\n" for h in history))
 
     snapshot()
@@ -170,9 +185,11 @@ def main():
                 raise SystemExit("Pending trial does not match history.")
         else:
             if (arm_dir / "STOP").exists():  # touch runs/<arm>/STOP to end a continuous run after this round
+                snapshot(stop_reason="operator_stop")
                 print(f"{arm}: STOP file found, ending after {len(history)} iterations")
                 break
             if spent(a) >= a["max_total_usd"]:
+                snapshot(stop_reason="budget_exhausted")
                 print("Estimated LLM budget exhausted")
                 break
             if a["backend"] == "mock":
@@ -182,19 +199,20 @@ def main():
             write_json(pending, rec)
         if rec.get("status") != "invalid_proposal":
             new_cfg = C.with_changes(best_cfg, rec["changes"])
+            if "weight_inventory" in rec:
+                new_cfg["weight_inventory"] = rec["weight_inventory"]
             trial_tag = f"it{it:02d}"
             s = submit(new_cfg, arm, trial_tag, runs, {k: rec[k] for k in
-                       ("changes", "hypothesis", "evidence_ids", "expected_effect", "mock")}, args)
+                       ("changes", "hypothesis", "evidence_ids", "expected_effect", "target_metric",
+                        "weight_policy", "mock")}, args)
             if s is None:
                 return
             tried.add(s["fingerprint"])
             rec.update({k: s.get(k) for k in ("tag", "fingerprint", "status", "error", "val_miou_mean",
                                                 "val_miou_std", "val_frac_mae_mean")})
-            if s["status"] == "ok":
-                rec["delta"] = s["val_miou_mean"] - best["val_miou_mean"]
-                rec["accepted"] = rec["delta"] > a["accept_margin"]
-                if rec["accepted"]:
-                    tag, best_cfg, best = trial_tag, new_cfg, s
+            rec.update(assess(s, best, start, rules, rec["target_metric"]))
+            if rec["accepted"]:
+                tag, best_cfg, best = trial_tag, new_cfg, s
         ledger.append(runs, {"kind": "iteration", "arm": arm, **rec})
         history.append(rec)
         snapshot()

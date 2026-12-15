@@ -11,8 +11,11 @@ literature_tools: [mcp__plugin_valency_valency]   # check the server name with `
 literature_max_turns: 20
 max_budget_usd_per_call: 3.0
 max_total_usd: 60
-allow_pretrained_changes: true   # imagenet must be cached on the worker; micronet needs a fetched resource
-resources: true        # each iteration: Valency papers -> data/weight links -> open-license fetch
+allow_pretrained_changes: true
+weight_policy: fixed  # use the shared B0 inventory. 'discovery' is for a separate exploratory run
+resources: true       # Valency paper and resource searches run in every iteration
+fetch_resources: true # remote runs need a fetch runner. Otherwise they retain metadata only
+fetch_datasets: false # external datasets are never included in the DP800 split
 resource_dir: data/external
 resource_max_gb: 5
 fetch_runner: null     # remote worker: hpc/icesheet/jump_fetch.cmd or .sh (or pass --fetch-runner)

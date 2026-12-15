@@ -9,8 +9,7 @@ SPACE: dict[str, dict] = {
     "model.encoder": {"choices": ["resnet34", "resnet50", "se_resnext50_32x4d", "efficientnet-b4", "mit_b2",
                                   "tu-convnext_tiny"]},
     "model.encoder_weights": {"choices": ["imagenet", "micronet", "image-micronet", "none"],
-                              "note": "imagenet requires cached weights when training offline. micronet and "
-                                      "image-micronet (MicroNet microscopy pretraining) need a fetched resource"},
+                              "note": "Only explicitly inventoried pairs can use pretrained weights"},
     "input.scale": {"choices": [0.25, 0.375, 0.5, 0.75, 1.0]},
     "input.crop": {"choices": [256, 384, 512, 768]},
     "input.clahe": {"type": "bool"},

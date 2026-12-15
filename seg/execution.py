@@ -40,6 +40,16 @@ def request_identity(cfg, arm, tag):
     return dict(arm=arm, tag=tag, fingerprint=C.fingerprint(cfg), data_signature=data_signature(cfg))
 
 
+def require_dispatch(runs, args):
+    """Once requests are staged or dispatched, never execute a worker on the controller by accident."""
+    marker = Path(runs) / "external_worker"
+    if args.stage or args.runner:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=True)
+    elif marker.exists():
+        raise SystemExit("External worker required for this run. Repeat with --runner or --stage.")
+
+
 def check_result(summary, identity):
     for k, v in identity.items():
         if summary.get(k) != v:
@@ -50,7 +60,12 @@ def check_result(summary, identity):
 
 def submit(cfg, arm, tag, runs, meta, args):
     """Controller owns the ledger. Only the worker reads images and writes weights."""
+    from .decision import selection_rules
+    from .weights import approved_digest
     require_open(runs)
+    require_dispatch(runs, args)
+    approved_digest(cfg["model"], cfg.get("weight_inventory", {}))
+    meta = {**meta, **selection_rules(cfg)}
     identity = request_identity(cfg, arm, tag)
     out = Path(runs) / arm / tag
     req, result = out / "request.json", out / "summary.json"

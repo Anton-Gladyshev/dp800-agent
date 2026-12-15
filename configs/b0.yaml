@@ -11,6 +11,9 @@ data:
   label_map: {0: 0, 1: 1, 255: 255}   # verify against the prepared masks
   classes: [ferrite, martensite]
 
+# One approved, frozen inventory for all arms, filled on the worker before B0 if desired.
+weight_inventory: {}
+
 model:
   arch: Unet
   encoder: resnet34
@@ -58,3 +61,4 @@ seeds: [0, 1, 2]   # FIXED across arms; every candidate is scored as the mean ov
 
 selection:
   accept_margin: 0.003  # common validation mIoU threshold for B1, B2, B3 and B2-noLit
+  max_frac_mae_increase_pp: 0.25  # relative to both B0 and the incumbent, in percentage points
