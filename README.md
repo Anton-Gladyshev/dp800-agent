@@ -126,16 +126,28 @@ The attribution table identifies papers, cited resources and complete configurat
 
 Valency returns abstracts. With `fulltext: true` (B2 and B3), each iteration reads the open-access text of the first `fulltext_max_papers` verified papers (`agent/fulltext.py`). The PDF comes from arXiv or from Semantic Scholar's `openAccessPdf` (set `S2_API_KEY` for a higher rate limit). PyMuPDF extracts the pages, the methods, experiments and tables pages are kept, and the `fulltext` model lists the settings and results the authors state: optimizer, learning rate and schedule, batch size, steps or epochs, loss and weights, input size and scale, augmentation, encoder and pretraining, data split and reported metrics, plus data and code links. Every value carries its page and a verbatim quote; values whose quote is not found on a page are dropped. Results are cached per paper in `fulltext_cache` and attached to the evidence card as `full_text`, so the proposal can cite a concrete value with its page.
 
-## Self-hosted model server
+## Self-hosted model server (HU llm3)
 
-The agent calls models through Claude Code, so Valency's MCP tools stay available with any server that speaks the Anthropic Messages API. Set `model_endpoint` in the agent YAML, for example the HU llm3 server (HU network only):
+By default every agent call goes to Anthropic's Claude models through Claude Code and is billed to the signed-in Claude account. The agent can instead use any server that speaks the Anthropic Messages API. Claude Code stays the client, so the Valency MCP tools, `--allowedTools` restrictions and evidence verification work unchanged.
+
+**HU llm3.** Humboldt-Universität zu Berlin runs a large language model server for its members, called `llm3`, at `https://llm3-compute.cms.hu-berlin.de`. It offers an OpenAI-compatible API (`/v1/chat/completions`, `/v1/models`) and an Anthropic-compatible API (`/v1/messages`), including tool calls. The model name is `llm3`. No API key is needed (send `none`), but the server is only reachable from the HU network: on campus, through the HU VPN, or through a machine on the HU network (for example a Tailscale route via an HU host). Outside these networks, use Claude. Check access with:
+
+```bash
+curl https://llm3-compute.cms.hu-berlin.de/v1/models
+```
+
+**Enable it.** `configs/agent_b2_llm3.yaml` is a ready example. The relevant keys are:
 
 ```yaml
 models: {diagnose: llm3, literature: llm3, fulltext: llm3, propose: llm3}
 model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
 ```
 
-Claude Code then sends every call to that server. With `free: true` no spend is recorded and no per-call USD limit is passed, because Claude Code would price unknown models at Anthropic rates. Use `token_env` to read a token from an environment variable instead of `token`.
+`model_endpoint` sets `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` for the Claude Code subprocess only. `token_env: NAME` reads a token from an environment variable instead of `token`. With `free: true` the ledger records a cost of 0 and no per-call `--max-budget-usd` is passed, because Claude Code would otherwise price unknown models at Anthropic rates. Token counts are still recorded.
+
+**Fall back to Claude.** Remove `model_endpoint` and set the models back to Claude aliases (`opus`, `sonnet`, `haiku`), as in `configs/agent_b2.yaml`. A run directory keeps the models it started with: the protocol check refuses a resume with different models, so start a fresh run directory when switching.
+
+**Comparisons.** Results from llm3 and from Claude are different experiments. Keep the same backend for an arm and its no-literature control.
 
 ## Freeze decisions and evaluate once
 

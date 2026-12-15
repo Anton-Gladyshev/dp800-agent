@@ -137,6 +137,10 @@ If you export these variables from Git Bash instead of PowerShell, also set `MSY
 
 **Interrupted jobs.** If a queued trial is cancelled, its controller exits. Move `runs/<arm>/<tag>/submitted` and `submission.log` aside on the worker, then repeat the controller command with `--resume`. A stored proposal is reused, so the LLM is not called again.
 
+## Model backend
+
+The controller can use Claude (default) or the HU llm3 server, which is free but only reachable from the HU network or VPN. The controller machine, not the cluster, needs that access, because Claude Code runs on the controller. See "Self-hosted model server (HU llm3)" in the README and `configs/agent_b2_llm3.yaml`.
+
 ## Recovery
 
 - After a disconnect, inspect the queue, the trial's `submission.log`, `slurm-*.out`, and `error.txt` if present. Repeat the original command with `--resume` after completion. The runner can collect a finished summary without a new submission.
