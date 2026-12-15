@@ -8,7 +8,7 @@ models: {diagnose: llm3, literature: llm3, fulltext: llm3, propose: llm3}
 backend: claude_cli                # claude_cli | mock
 cli: claude
 literature_tools: [mcp__plugin_valency_valency]   # check the server name with `claude mcp list`
-literature_max_turns: 20
+literature_max_turns: 40
 max_budget_usd_per_call: 3.0
 max_total_usd: 60
 allow_pretrained_changes: true
@@ -23,3 +23,5 @@ fulltext: true          # read the open-access text of the top verified papers e
 fulltext_max_papers: 3
 fulltext_cache: literature_cache/paper_cards
 model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
+literature_max_queries: 2  # llm3 runs every tool for every query; two queries finish within the limits
+cli_timeout_s: 2400        # per model call; llm3 tool loops are slower than Claude

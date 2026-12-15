@@ -61,7 +61,9 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
         raise SystemExit("Invalid diagnosis. No training started.")
     cards = []
     if lit:
-        r = call(llm, a, it, "literature", prompts.literature(queries, hyps), prompts.LIT_SCHEMA)
+        # Slower self-hosted models may need fewer queries per call to finish within the turn limit.
+        lit_queries = queries[: int(a["literature_max_queries"])] if a.get("literature_max_queries") else queries
+        r = call(llm, a, it, "literature", prompts.literature(lit_queries, hyps), prompts.LIT_SCHEMA)
         # Reserve R<number> for resources, distinct from all literature citations.
         cards = [c for c in r.verified_cards if not (c["id"].startswith("R") and c["id"][1:].isdigit())]
         if not cards:
@@ -178,7 +180,7 @@ def main():
     tried = {start["fingerprint"]} | {h["fingerprint"] for h in history if "fingerprint" in h}
     llm = MockLLM() if a["backend"] == "mock" else ClaudeCLI(
         a.get("cli", "claude"), a.get("literature_tools"), a["max_budget_usd_per_call"],
-        endpoint=a.get("model_endpoint"))
+        timeout_s=int(a.get("cli_timeout_s", 900)), endpoint=a.get("model_endpoint"))
     if pending.exists() and json.loads(pending.read_text())["iter"] <= len(history):
         pending.unlink()
     t0 = time.monotonic()
