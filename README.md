@@ -86,20 +86,23 @@ Use those last three commands as written only if the controller also has a train
 
 The agent sends configuration, validation diagnostics including sample IDs, and research queries to the configured services. Use approved, non-sensitive IDs. It does not send SEM images. B2/B3 stop if evidence cannot be verified. Cards and tool-result hashes establish retrieval, while the scientific interpretation still needs review. See `runs/<arm>/evidence.jsonl`, `history.jsonl` and the controller ledger.
 
-## Find public data and pretrained weights through Valency
+## Data and pretrained weights through Valency
 
-`scripts/find_data.py` extends the literature step from methods to resources. It runs in three stages.
+The literature arms (B2, B3) also search Valency for data and weights in every iteration (`resources: true` in the agent YAML). The step is implemented in `agent/resources.py` and `scripts/find_data.py`.
 
-1. **Valency search** (`--search`, controller only). Claude Code queries Valency with a materials-science filter (`category=cond-mat.mtrl-sci`) and the papers citing the DP800 dataset paper. Only papers whose title and identifier match a live Valency response are kept, as in the agent arms.
-2. **Link following** (`--follow`, no LLM). For each paper the script reads the arXiv metadata and the arXiv HTML full text, or the publisher landing page for a DOI. It collects GitHub, Zenodo, Figshare, Kaggle, NIST, Mendeley and Hugging Face links. GitHub and Zenodo links are resolved through their public APIs to a license, a size and a file list. General tool repositories such as PyTorch or LaTeXML are skipped.
-3. **Download** (`--download DIR`). Only sources with an open license (CC-BY, CC0, MIT, BSD, Apache, GPL) are fetched, up to `--max-gb`. Sources without a license, or behind a login such as Kaggle, are listed in `download_log.json` but never fetched. Each download gets a `SOURCE.json` with the paper, URL and license.
+1. **Valency search.** After the literature step, the agent runs a second Valency call with a materials-science filter (`category=cond-mat.mtrl-sci`) and the papers citing the DP800 dataset paper. The queries combine the current diagnosis with data-oriented defaults. Only papers whose title and identifier match a live Valency response are kept, including OpenAlex IDs from the citation graph.
+2. **Link following** (no LLM). For each new paper the step reads the arXiv metadata and HTML full text, or the publisher page for a DOI, and collects GitHub, Zenodo, Figshare, Kaggle, NIST, Mendeley and Hugging Face links. GitHub, Zenodo and Figshare entries are resolved through their public APIs to a license, a size and a file list. General tool repositories such as PyTorch or LaTeXML are skipped.
+3. **Fetch.** Sources with an open license (CC-BY, CC0, MIT, BSD, Apache, GPL) are downloaded into `resource_dir` (default `data/external`) on the machine that trains, up to `resource_max_gb`. On a remote worker set `fetch_runner` (or `--fetch-runner`), for example `hpc/icesheet/jump_fetch.cmd`, which downloads on the worker's login node because compute nodes are often offline. Sources without a license or behind a login, such as Kaggle, are recorded but never fetched. Each download gets a `SOURCE.json` with the Valency paper ID, URL and license.
+4. **Use.** Every resource gets a stable ID (`R1`, `R2`, ...) in `runs/<arm>/resources.json`. The propose step sees the list and may use a fetched resource by citing its R ID together with a literature card. The NASA MicroNet repository is recognised, and its ResNet-34/50 encoder weights are fetched into `data/external/microscopynet/`, so `model.encoder_weights: micronet` or `image-micronet` becomes a valid change. External datasets are listed for provenance; their label sets differ from ferrite/martensite, so they are not added to training.
+
+`allow_pretrained_changes: true` is required for any weight change. ImageNet weights must be cached on the worker as well (`HF_HOME` and `TORCH_HOME` in `hpc/icesheet/worker_env.sh`). B2-noLit has no Valency access and therefore no Valency-sourced resources.
+
+The same stages can be run by hand:
 
 ```bash
-python -m scripts.find_data --search --follow --out literature_data         # on the controller
-python -m scripts.find_data --download data/external --out literature_data  # on the worker, after copying literature_data/
+python -m scripts.find_data --search --follow --out literature_data          # controller (needs Claude Code + Valency)
+python -m scripts.find_data --download data/external --out literature_data   # worker login node
 ```
-
-Valency returns paper metadata and abstracts, not supplementary files. The data itself always comes from the links in stage 2, and `sources.md` records which step found each item. Read every license before using a dataset or weights in a benchmark arm. A pretrained encoder also requires `allow_pretrained_changes: true` in the agent YAML.
 
 ## Freeze decisions and evaluate once
 

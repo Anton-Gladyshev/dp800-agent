@@ -11,4 +11,8 @@ literature_tools: [mcp__plugin_valency_valency]   # check the server name with `
 literature_max_turns: 20
 max_budget_usd_per_call: 3.0
 max_total_usd: 60
-allow_pretrained_changes: false  # only enable if all approved weights are already cached
+allow_pretrained_changes: true   # imagenet must be cached on the worker; micronet needs a fetched resource
+resources: true        # each iteration: Valency papers -> data/weight links -> open-license fetch
+resource_dir: data/external
+resource_max_gb: 5
+fetch_runner: null     # remote worker: hpc/icesheet/jump_fetch.cmd or .sh (or pass --fetch-runner)

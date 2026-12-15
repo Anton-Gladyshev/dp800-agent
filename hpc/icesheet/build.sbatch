@@ -8,7 +8,7 @@
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
 set -euo pipefail
-out=${DP800_SIF:-/testpool/ops/$USER/Container/dp800/dp800-cu118.sif}
+out=${DP800_SIF:-/testpool/ops/${USER:-$(id -un)}/Container/dp800/dp800-cu118.sif}
 mkdir -p "$(dirname "$out")"
 export APPTAINER_TMPDIR=/tmp/dp800build_$SLURM_JOB_ID
 export APPTAINER_CACHEDIR=${APPTAINER_CACHEDIR:-$(dirname "$out")/cache}

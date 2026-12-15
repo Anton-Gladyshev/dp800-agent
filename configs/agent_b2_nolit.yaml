@@ -9,4 +9,5 @@ backend: claude_cli
 cli: claude
 max_budget_usd_per_call: 3.0
 max_total_usd: 60
-allow_pretrained_changes: false  # only enable if all approved weights are already cached
+allow_pretrained_changes: true   # imagenet must be cached on the worker; micronet needs a fetched resource
+resources: false       # no Valency in this arm, so no Valency-sourced data either

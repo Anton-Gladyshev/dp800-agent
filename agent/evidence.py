@@ -94,7 +94,8 @@ def _sources(payload):
         if isinstance(payload.get("title"), str):
             # Avoid matching unrelated reference lists or abstract citations.
             fields = {"doi", "id", "workid", "paperid", "arxivid", "url", "link",
-                      "externalids", "ids", "doiurl", "sourceid", "doiorurl", "valencyid"}
+                      "externalids", "ids", "doiurl", "sourceid", "doiorurl", "valencyid",
+                      "openalexworkid", "openalexid", "valencypaperid", "baseid"}
             evidence = [v for k, v in payload.items() if k.lower().replace("_", "") in fields]
             yield _title(payload["title"]), json.dumps(evidence, ensure_ascii=False), True
         else:

@@ -17,3 +17,11 @@ The archive contains source, configuration, scripts, documentation and tests. It
 - The literature prompt asks for at least one `cond-mat.mtrl-sci` search per query and a citation lookup, so agent arms see more materials-science papers.
 - `hpc/icesheet/` holds a CUDA 11.8 Apptainer definition for V100 nodes, its build job, a containerised worker environment, a training header with `--gres-flags=disable-binding`, and a jump-host runner that also works from Windows.
 - HPC.md documents the Windows controller (`PYTHONUTF8=1`, Git Bash runner), CRLF pitfalls, parallel agent controllers and recovery from a cancelled job.
+
+## 2026-12-15: data and weights as an agent step
+
+- The resource step (`agent/resources.py`) runs in every iteration of the literature arms: Valency search with a materials filter and the citation graph, link following, open-license fetch on the worker, and R IDs the proposal can cite.
+- MicroNet encoder weights load from a local copy (`seg/weights.py`, `DP800_MICRONET_DIR`), so offline compute nodes can use them; `model.encoder_weights` accepts `micronet` and `image-micronet`.
+- Evidence verification accepts OpenAlex and Valency paper IDs returned by the citation graph.
+- Figshare sources are resolved; `hpc/icesheet/jump_fetch.*` downloads on the worker login node; the worker environment caches ImageNet weights.
+- The agent YAML files enable `allow_pretrained_changes` and, for B2 and B3, `resources`.

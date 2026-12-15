@@ -91,8 +91,19 @@ augmentation, post-processing). Return up to 8 distinct papers with unique card 
 
 
 def propose(cfg_part: dict, best: dict, history: list[dict], cards: list[dict], space: str,
-            max_changes: int, use_literature: bool, hypotheses=None) -> str:
+            max_changes: int, use_literature: bool, hypotheses=None, resources=None) -> str:
     ev = json.dumps(cards, indent=1) if cards else "(no literature in this arm)"
+    res = ""
+    if resources is not None:
+        listed = [{k: r.get(k) for k in ("id", "title", "url", "kind", "kind_detail", "license", "fetched", "path")}
+                  for r in resources]
+        res = f"""
+Data and weight resources found through Valency papers and fetched on the worker when openly licensed:
+{json.dumps(listed, indent=1) if listed else "(none found yet)"}
+Only resources with "fetched": true can be used. model.encoder_weights micronet or image-micronet needs a fetched
+MicroNet resource; cite its R ID in evidence_ids together with a literature card. External datasets are listed for
+provenance only: their label sets differ from ferrite/martensite, so they cannot be added to training here.
+"""
     rule = ("Cite at least one relevant card ID from this iteration. Do not invent IDs. If none applies, return no changes."
             if use_literature else "There is no literature access in this arm. Use your own knowledge and return evidence_ids as [].")
     return f"""{TASK}
@@ -110,7 +121,7 @@ Current diagnosis:
 
 Evidence cards from the literature:
 {ev}
-
+{res}
 Editable keys (anything else is fixed):
 {space}
 

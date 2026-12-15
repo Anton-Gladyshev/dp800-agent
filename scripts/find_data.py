@@ -35,11 +35,15 @@ QUERIES = [
     "steel microstructure SEM micrograph dataset publicly available",
     "pretrained encoder microscopy segmentation transfer learning",
     "MetalDAM ultrahigh carbon steel micrograph database segmentation",
+    "bainite martensite carbide SEM segmentation annotated images",
+    "grain boundary segmentation micrograph dataset open source",
+    "EBSD SEM correlative phase segmentation steel labels",
 ]
 OPEN = re.compile(r"^(cc-?by|cc0|cc-zero|mit|bsd|apache|gpl|lgpl|mpl|odc|unlicense|isc)", re.I)
 LINK = re.compile(r"https?://(?:www\.)?(github\.com|zenodo\.org|doi\.org/10\.5281/zenodo|figshare\.com|"
                   r"kaggle\.com|materialsdata\.nist\.gov|data\.mendeley\.com|huggingface\.co)[^\s\"'<>)\]},;]*", re.I)
 UA = {"User-Agent": "dp800-agent-find-data/1.0"}
+WEIGHT_ENCODERS = ("resnet34", "resnet50")  # encoders in agent/schema.py with MicroNet weights
 # General tools that papers cite or that arXiv HTML pages link to. They are not data or weights.
 SKIP = re.compile(r"github\.com/(brucemiller/LaTeXML|fchollet/keras|keras-team|pytorch|tensorflow|qubvel/"
                   r"segmentation_models|scikit-learn|opencv|numpy|matplotlib|huggingface/transformers|MIC-DKFZ/nnUNet)",
@@ -71,7 +75,8 @@ martensite, ferrite, bainite, carbides, grain boundaries, metallography; microsc
 Run semantic_search_papers with category "cond-mat.mtrl-sci" for each query: {json.dumps(queries)}.
 Also call get_citing_papers for {seed}. Copy titles and identifiers exactly from the tool results. Use the
 paper's "id" field verbatim in doi_or_url, including any version suffix such as v1 (for example 2104.11159v1);
-use the DOI only when the record has no arXiv id. Never invent papers or links.
+use the DOI only when the record has no arXiv id, and for a citing paper outside the corpus use its
+openalex_work_id URL verbatim. Never invent papers or links.
 Return up to 8 papers most likely to share data or weights as evidence cards. In "finding" quote any data or
 code hint from the abstract or comments verbatim (URLs exactly as given), or write "no data hint".
 In "suggested_change" say how the data or weights could help a 2-class ferrite/martensite U-Net."""
@@ -140,13 +145,19 @@ def resolve(url: str) -> dict:
     gh = re.match(r"https?://(?:www\.)?github\.com/([^/]+)/([^/#?]+)", url, re.I)
     zen = re.search(r"zenodo\.org/(?:records?|record)/(\d+)|zenodo\.(\d+)", url, re.I)
     if gh:
-        owner, repo = gh.group(1), gh.group(2).removesuffix(".git")
+        owner, repo = gh.group(1), re.sub(r"\.git$", "", gh.group(2))
         info = _json(f"https://api.github.com/repos/{owner}/{repo}")
         out.update(kind="github", url=f"https://github.com/{owner}/{repo}")
         if info:
             out.update(license=(info.get("license") or {}).get("spdx_id"), size_bytes=info.get("size", 0) * 1024,
                        description=info.get("description"), fetch=f"https://github.com/{owner}/{repo}/archive/"
                        f"refs/heads/{info.get('default_branch', 'main')}.zip")
+        if (owner.lower(), repo.lower()) == ("nasa", "pretrained-microscopy-models"):
+            # The repository points to its encoder weights on S3. Fetch the ones our encoders can use.
+            from seg.weights import microscopynet_url
+            out["weights"] = [{"key": microscopynet_url(e, k).rsplit("/", 1)[1], "url": microscopynet_url(e, k)}
+                              for e in WEIGHT_ENCODERS for k in ("micronet", "image-micronet")]
+            out["kind_detail"] = "MicroNet pretrained encoders"
     elif zen:
         rid = zen.group(1) or zen.group(2)
         rec = _json(f"https://zenodo.org/api/records/{rid}")
@@ -156,10 +167,18 @@ def resolve(url: str) -> dict:
             lic = rec.get("metadata", {}).get("license")
             out.update(license=lic.get("id") if isinstance(lic, dict) else lic, files=files,
                        size_bytes=sum(f["size"] for f in files), title=rec.get("metadata", {}).get("title"))
+    elif re.search(r"figshare\.com/.*?/(\d{5,})", url):
+        aid = re.search(r"figshare\.com/.*?/(\d{5,})", url).group(1)
+        art = _json(f"https://api.figshare.com/v2/articles/{aid}")
+        out.update(kind="figshare")
+        if art:
+            files = [{"key": f["name"], "size": f["size"], "url": f["download_url"]} for f in art.get("files", [])]
+            out.update(license=(art.get("license") or {}).get("name"), files=files,
+                       size_bytes=sum(f["size"] for f in files), title=art.get("title"))
     elif "kaggle.com" in url:
         out.update(kind="kaggle", note="needs a Kaggle login; fetch manually")
-    elif "figshare.com" in url or "mendeley.com" in url or "nist.gov" in url or "huggingface.co" in url:
-        out.update(kind=re.search(r"(figshare|mendeley|nist|huggingface)", url).group(1), note="check the page manually")
+    elif "mendeley.com" in url or "nist.gov" in url or "huggingface.co" in url:
+        out.update(kind=re.search(r"(mendeley|nist|huggingface|figshare)", url).group(1), note="check the page manually")
     return out
 
 
@@ -176,28 +195,39 @@ def follow(papers: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- stage 3: download
+def local_name(url: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", url.split("://")[1])[:120]
+
+
 def download(rows: list[dict], dest: Path, max_bytes: int) -> list[dict]:
     dest.mkdir(parents=True, exist_ok=True)
     log, used = [], 0
     for p in rows:
         for s in p["sources"]:
-            name = re.sub(r"[^A-Za-z0-9_.-]+", "_", s["url"].split("://")[1])[:120]
+            name = local_name(s["url"])
             entry = {"paper": p.get("title"), "url": s["url"], "license": s["license"], "dest": str(dest / name)}
-            if s["kind"] not in ("github", "zenodo"):
+            entry["valency_paper"] = p.get("source_id") or p.get("doi_or_url")
+            if s["kind"] not in ("github", "zenodo", "figshare"):
                 entry["status"] = f"skipped: {s['kind']} ({s.get('note', 'not an API source')})"
             elif not (s["license"] and OPEN.match(str(s["license"]))):
                 entry["status"] = f"skipped: license {s['license']!r} is not a known open license"
             elif s["size_bytes"] and used + s["size_bytes"] > max_bytes:
                 entry["status"] = f"skipped: {s['size_bytes']/1e9:.2f} GB exceeds the remaining cap"
-            elif (dest / name).exists():
+            elif (dest / name / "SOURCE.json").exists() and all(
+                    (dest / "microscopynet" / w["key"]).exists() for w in s.get("weights", [])):
                 entry["status"] = "already present"
             else:
-                (dest / name).mkdir(parents=True)
-                targets = [(s["fetch"], "repo.zip")] if s["kind"] == "github" else [(f["url"], f["key"]) for f in s["files"]]
+                (dest / name).mkdir(parents=True, exist_ok=True)
+                targets = [(s["fetch"], dest / name / "repo.zip")] if s["kind"] == "github" else \
+                    [(f["url"], dest / name / Path(f["key"]).name) for f in s["files"]]
+                # Weights go to one shared folder that the training code reads (seg/model.py).
+                targets += [(w["url"], dest / "microscopynet" / w["key"]) for w in s.get("weights", [])]
                 ok = True
-                for u, fn in targets:
+                for u, target in targets:
                     try:
-                        urllib.request.urlretrieve(u, dest / name / Path(fn).name)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        if not target.exists():
+                            urllib.request.urlretrieve(u, target)
                     except (urllib.error.URLError, OSError) as e:
                         ok = False
                         entry["status"] = f"failed: {e}"
@@ -233,6 +263,8 @@ def main():
     ap.add_argument("--model", default="sonnet")
     ap.add_argument("--tools", default="mcp__plugin_valency_valency")
     ap.add_argument("--max-gb", type=float, default=5.0)
+    ap.add_argument("--json-log", action="store_true", help="print the download log as one JSON line")
+    ap.add_argument("--sources", help="sources.json to download from (default: OUT/sources.json)")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -246,9 +278,11 @@ def main():
         (out / "sources.json").write_text(json.dumps(rows, indent=1))
         (out / "sources.md").write_text(markdown(rows))
     if a.download:
-        rows = json.loads((out / "sources.json").read_text())
+        rows = json.loads(Path(a.sources or out / "sources.json").read_text())
         log = download(rows, Path(a.download), int(a.max_gb * 1e9))
         (out / "download_log.json").write_text(json.dumps(log, indent=1))
+        if a.json_log:
+            print(json.dumps(log))
 
 
 if __name__ == "__main__":

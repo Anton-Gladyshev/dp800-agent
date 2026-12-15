@@ -30,14 +30,25 @@ def build_model(cfg: dict, n_classes: int) -> nn.Module:
 
 def _load_microscopynet(model, encoder: str, kind: str) -> None:
     """MicroNet / ImageNet->MicroNet encoder weights (Stuckner et al., NASA).
-    Needs `pip install pretrained-microscopy-models` and network access to their weight URLs."""
-    try:
-        import pretrained_microscopy_models as pmm
+    Compute nodes are often offline, so a copy fetched by the resource step is used first:
+    $DP800_MICRONET_DIR (default data/external/microscopynet)/<file name of the URL>."""
+    import os
+    from pathlib import Path
+    from .weights import microscopynet_url
+    url = microscopynet_url(encoder, kind)
+    local = Path(os.environ.get("DP800_MICRONET_DIR", "data/external/microscopynet")) / url.rsplit("/", 1)[1]
+    if local.is_file():
+        state = torch.load(local, map_location="cpu", weights_only=False)
+    else:
         import torch.utils.model_zoo as model_zoo
-    except ImportError as e:
-        raise RuntimeError("encoder_weights=micronet needs `pip install pretrained-microscopy-models`") from e
-    url = pmm.util.get_pretrained_microscopynet_url(encoder, kind)
-    model.encoder.load_state_dict(model_zoo.load_url(url))
+        state = model_zoo.load_url(url, map_location="cpu")
+    state = state.get("state_dict", state) if isinstance(state, dict) else state
+    state = {k.removeprefix("module."): v for k, v in state.items()}
+    state = {k: v for k, v in state.items() if not k.startswith(("fc.", "classifier.", "last_linear."))}
+    # nn.Module.load_state_dict directly: SMP encoders override it and return nothing.
+    missing, unexpected = nn.Module.load_state_dict(model.encoder, state, strict=False)
+    if missing or unexpected:  # SMP encoders have no classifier head
+        raise RuntimeError(f"MicroNet weights do not fit {encoder}: missing {missing[:5]}, unexpected {unexpected[:5]}")
 
 
 class Combined(nn.Module):

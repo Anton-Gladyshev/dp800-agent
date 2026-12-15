@@ -9,7 +9,7 @@ import time
 from seg import config as C, ledger
 from seg.execution import add_runner, baseline, check_result, request_identity, require_open, submit, write_json
 
-from . import prompts, schema
+from . import prompts, resources as resource_step, schema
 from .evidence import citation_errors
 from .llm import ClaudeCLI, MockLLM
 
@@ -21,11 +21,11 @@ def spent(a):
 
 def call(llm, a, it, step, prompt, shape):
     """Stop when a step fails. Never substitute unverified literature or retry unknown bills."""
-    lit = step == "literature"
+    lit = step in ("literature", "resources")  # both use Valency and are verified the same way
     remaining = a["max_total_usd"] - spent(a)
     if remaining <= 0:
         raise SystemExit(f"{a['arm']} reached the estimated LLM budget. No new call made.")
-    model = a["models"][step.split('_')[0]]
+    model = a["models"].get(step.split('_')[0]) or a["models"]["literature"]
     r = llm.run(prompt, model, system=prompts.SYSTEM, schema=shape, use_literature_tools=lit,
                 max_turns=a.get("literature_max_turns", 20) if lit else None,
                 max_budget_usd=min(remaining, a["max_budget_usd_per_call"]))
@@ -59,14 +59,31 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
             for card in cards:
                 f.write(json.dumps(dict(iter=it, queries=queries, **card)) + "\n")
 
+    found = None
+    if lit and a.get("resources"):
+        try:
+            found = resource_step.step(call, llm, a, it, queries, hyps, arm_dir)
+        except SystemExit as e:  # a failed data search must not stop the research loop
+            print(f"Resource step skipped: {e}")
+            store = arm_dir / "resources.json"
+            found = json.loads(store.read_text()) if store.exists() else []
+
     space = schema.describe()
     if not a.get("allow_pretrained_changes", False):
         space = "\n".join(line for line in space.splitlines() if not line.startswith("- model.encoder_weights:"))
-    prompt = prompts.propose(part, best, history, cards, space, schema.MAX_CHANGES, lit, hypotheses=hyps)
+    prompt = prompts.propose(part, best, history, cards, space, schema.MAX_CHANGES, lit, hypotheses=hyps,
+                             resources=found)
+    citable = cards + [{"id": r["id"]} for r in (found or []) if r.get("fetched")]
     for step in ("propose", "propose_fix"):
         p = call(llm, a, it, step, prompt, prompts.PROPOSE_SCHEMA).data
         changes, ids = p.get("changes"), p.get("evidence_ids")
-        errors = schema.validate(changes) + citation_errors(ids, cards, lit)
+        errors = schema.validate(changes) + citation_errors(ids, citable, lit)
+        if lit and isinstance(ids, list) and not set(ids) & {c["id"] for c in cards}:
+            errors.append("cite at least one literature card as well")
+        if not errors and str(changes.get("model.encoder_weights", "")).endswith("micronet"):
+            micronet = {r["id"] for r in (found or []) if r.get("fetched") and r.get("weights")}
+            if not micronet & set(ids):
+                errors.append("MicroNet weights need a cited, fetched MicroNet resource")
         if not all(isinstance(p.get(k), str) and p[k].strip() for k in ("hypothesis", "expected_effect")):
             errors.append("include hypothesis and expected_effect")
         if not errors and "model.encoder_weights" in changes and not a.get("allow_pretrained_changes", False):
@@ -84,6 +101,7 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                evidence_ids=ids if not errors else [], hypothesis=str(p.get("hypothesis", "")),
                expected_effect=str(p.get("expected_effect", "")), hypotheses=hyps, queries=queries,
                evidence=[c for c in cards if not errors and c["id"] in ids],
+               resources=[r["id"] for r in (found or []) if not errors and r["id"] in ids],
                mock=a["backend"] == "mock", accepted=False)
     if errors:
         rec.update(status="invalid_proposal", error="; ".join(errors))
@@ -93,9 +111,12 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent-config", required=True)
+    parser.add_argument("--fetch-runner", help="executable that downloads resources on the worker (overrides YAML)")
     add_runner(parser)
     args = parser.parse_args()
     a = C.load(args.agent_config)
+    if args.fetch_runner:
+        a["fetch_runner"] = args.fetch_runner
     arm, runs = a["arm"], a["runs"]
     require_open(runs)
     if arm not in ("B2", "B3", "B2-noLit") or a.get("literature") is not (arm != "B2-noLit"):
@@ -113,7 +134,8 @@ def main():
         parser.error(f"{arm} already exists. Use --resume or new runs.")
     arm_dir.mkdir(parents=True, exist_ok=True)
     # Bind the run to the scientific protocol. Connection and spend controls may be edited on resume.
-    protocol = {k: a.get(k) for k in ("backend", "models", "literature", "accept_margin", "allow_pretrained_changes")}
+    protocol = {k: a.get(k) for k in ("backend", "models", "literature", "accept_margin", "allow_pretrained_changes",
+                                      "resources")}
     protocol.update(baseline=start["fingerprint"], data_signature=start["data_signature"])
     if state.exists() and json.loads(state.read_text()).get("protocol") != protocol:
         raise SystemExit("Protocol or data changed. Use a fresh run directory.")
