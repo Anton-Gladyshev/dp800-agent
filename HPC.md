@@ -73,6 +73,28 @@ Copy the resulting `summary.json` back beside the request on the controller. Rep
 
 When ready for final evaluation, transfer `runs/ledger.jsonl` and each agent's `runs/<arm>/state.json` once to the cluster without overwriting existing test records. Use the final evaluation and report commands in the README inside an allocation.
 
+## Windows controller with a jump host and Apptainer workers
+
+This layout was tested with a Windows workstation as the controller, a login node as the SSH jump host and a Slurm cluster of V100 nodes (icesheet) as the worker. The files are in `hpc/icesheet/`.
+
+**Worker.** V100 GPUs need PyTorch kernels for `sm_70`, and older drivers only accept CUDA 11.x builds. Build the container once with `sbatch hpc/icesheet/build.sbatch`. It uses `dp800-cu118.def` (PyTorch 2.7.1 + CUDA 11.8, SMP 0.5.0, timm 1.0.22). Fakeroot builds fail on network file systems, so the script builds in node-local `/tmp`. On the worker copy, replace `hpc/worker_env.sh` and `hpc/train.sbatch` with the files from `hpc/icesheet/`. The environment file runs every `python` call inside the container. Set `DP800_SIF` and `DP800_BIND` if your paths differ. The training header requests one V100, four CPUs and `--gres-flags=disable-binding`. Without that flag, Slurm leaves a GPU idle when the CPU cores tied to it are taken by other jobs. Change the partition and GPU type for your site.
+
+**Line endings.** A Windows checkout can have CRLF line endings, which break the shell scripts on the worker (`set: pipefail: invalid option name`). Copy the code with `git archive HEAD` or run `sed -i 's/\r$//'` on `hpc/*.sh hpc/*.sbatch` after copying.
+
+**Controller.** Python cannot execute `.sh` files on Windows. Use `hpc/icesheet/jump_runner.cmd`, which calls Git Bash. It accepts Windows-style request paths and reaches the worker through an optional jump host.
+
+```powershell
+$env:PYTHONUTF8 = "1"          # the Claude CLI emits UTF-8; without this Windows Python decodes it as GBK or cp1252
+$env:DP800_JUMP = "hpc"        # SSH alias of the jump host, omit for a direct connection
+$env:DP800_HOST = "user@worker-login.example.org"
+$env:DP800_REMOTE = "/testpool/ops/user/dp800_agent"
+python -m scripts.compare_architectures --config configs/b0.yaml --runs runs --runner hpc/icesheet/jump_runner.cmd
+```
+
+Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake for the whole run: each trial holds an SSH connection open while `sbatch --wait` runs. The three agent arms only append to the shared ledger, and each writes its own arm folder, so they can run as three parallel controllers once B0 exists.
+
+**Interrupted jobs.** If a queued trial is cancelled, its controller exits. Move `runs/<arm>/<tag>/submitted` and `submission.log` aside on the worker, then repeat the controller command with `--resume`. A stored proposal is reused, so the LLM is not called again.
+
 ## Recovery
 
 - After a disconnect, inspect the queue, the trial's `submission.log`, `slurm-*.out`, and `error.txt` if present. Repeat the original command with `--resume` after completion. The runner can collect a finished summary without a new submission.

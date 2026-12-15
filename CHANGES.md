@@ -10,3 +10,10 @@ This revision keeps the existing DP800 experiment design and adds a workstation-
 - The report includes all architecture candidates, validation panels, per-phase metrics, phase-fraction errors and research costs. The optional validation panels are produced separately using the command in the README.
 
 The archive contains source, configuration, scripts, documentation and tests. It excludes data, credentials, weights, environment packages, caches, logs and benchmark results. No result here establishes that a particular architecture performs best on DP800.
+
+## 2026-12-15: V100 workers, Windows controller and data discovery
+
+- `scripts/find_data.py` adds a Valency-driven search for public data and pretrained weights: a materials-science filtered search and the citation graph of the dataset paper, then link following to GitHub and Zenodo, license checks and opt-in downloads of openly licensed sources only.
+- The literature prompt asks for at least one `cond-mat.mtrl-sci` search per query and a citation lookup, so agent arms see more materials-science papers.
+- `hpc/icesheet/` holds a CUDA 11.8 Apptainer definition for V100 nodes, its build job, a containerised worker environment, a training header with `--gres-flags=disable-binding`, and a jump-host runner that also works from Windows.
+- HPC.md documents the Windows controller (`PYTHONUTF8=1`, Git Bash runner), CRLF pitfalls, parallel agent controllers and recovery from a cancelled job.

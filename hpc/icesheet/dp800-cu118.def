@@ -1,0 +1,15 @@
+# PyTorch with CUDA 11.8 kernels, which include sm_70 (V100). Matches requirements.txt.
+Bootstrap: docker
+From: pytorch/pytorch:2.7.1-cuda11.8-cudnn9-runtime
+
+%post
+    pip install --no-cache-dir segmentation-models-pytorch==0.5.0 timm==1.0.22 opencv-python-headless numpy pyyaml matplotlib
+    python -c "import torch, torchvision, segmentation_models_pytorch as s; print(torch.__version__, torchvision.__version__, s.__version__)"
+
+%environment
+    export HF_HUB_OFFLINE=1
+    # Prefer the host driver libraries over any CUDA compat libraries in the image.
+    export LD_LIBRARY_PATH=/.singularity.d/libs:/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
+
+%labels
+    Purpose dp800-agent training on V100 nodes

@@ -73,6 +73,8 @@ Return JSON: {{"hypotheses": [...], "queries": [...]}}"""
 def literature(queries: list[str], hypotheses: list[str]) -> str:
     return f"""Use the Valency research-paper tools to search the literature for each query below.
 Use only paper search and lookup tools. Copy titles and identifiers exactly from the results of this call.
+Favour materials-science sources: when a search tool accepts a category, run each query at least once with
+category "cond-mat.mtrl-sci", and use citing or similar-paper lookups on the most relevant steel paper.
 Prefer a DOI. If missing, use the listed arXiv identifier, Valency work ID (W_...) or stable article URL.
 Avoid signed links, query strings and fragments. Read available methods when possible. State in the finding
 whether you saw only a title, an abstract or methods. Never invent papers, effects or identifiers.

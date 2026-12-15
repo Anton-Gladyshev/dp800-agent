@@ -86,6 +86,21 @@ Use those last three commands as written only if the controller also has a train
 
 The agent sends configuration, validation diagnostics including sample IDs, and research queries to the configured services. Use approved, non-sensitive IDs. It does not send SEM images. B2/B3 stop if evidence cannot be verified. Cards and tool-result hashes establish retrieval, while the scientific interpretation still needs review. See `runs/<arm>/evidence.jsonl`, `history.jsonl` and the controller ledger.
 
+## Find public data and pretrained weights through Valency
+
+`scripts/find_data.py` extends the literature step from methods to resources. It runs in three stages.
+
+1. **Valency search** (`--search`, controller only). Claude Code queries Valency with a materials-science filter (`category=cond-mat.mtrl-sci`) and the papers citing the DP800 dataset paper. Only papers whose title and identifier match a live Valency response are kept, as in the agent arms.
+2. **Link following** (`--follow`, no LLM). For each paper the script reads the arXiv metadata and the arXiv HTML full text, or the publisher landing page for a DOI. It collects GitHub, Zenodo, Figshare, Kaggle, NIST, Mendeley and Hugging Face links. GitHub and Zenodo links are resolved through their public APIs to a license, a size and a file list. General tool repositories such as PyTorch or LaTeXML are skipped.
+3. **Download** (`--download DIR`). Only sources with an open license (CC-BY, CC0, MIT, BSD, Apache, GPL) are fetched, up to `--max-gb`. Sources without a license, or behind a login such as Kaggle, are listed in `download_log.json` but never fetched. Each download gets a `SOURCE.json` with the paper, URL and license.
+
+```bash
+python -m scripts.find_data --search --follow --out literature_data         # on the controller
+python -m scripts.find_data --download data/external --out literature_data  # on the worker, after copying literature_data/
+```
+
+Valency returns paper metadata and abstracts, not supplementary files. The data itself always comes from the links in stage 2, and `sources.md` records which step found each item. Read every license before using a dataset or weights in a benchmark arm. A pretrained encoder also requires `allow_pretrained_changes: true` in the agent YAML.
+
 ## Freeze decisions and evaluate once
 
 The best checkpoint for each seed uses validation mIoU. Across trials the candidate must improve mean validation mIoU by more than `selection.accept_margin` (0.003 by default). This is a selection rule, not a significance test. All validation and test scores use the original mask resolution. Probabilities are resized before classification. Ignored pixels are excluded. Report signed martensite area bias and mean absolute error in percentage points alongside per-phase precision, recall and IoU.

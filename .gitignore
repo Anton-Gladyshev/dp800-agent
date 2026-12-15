@@ -9,3 +9,4 @@ smoke_*/
 *.pt
 slurm-*.out
 .DS_Store
+literature_data/
