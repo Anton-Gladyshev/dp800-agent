@@ -169,6 +169,9 @@ def main():
             if rec["iter"] != it or rec["parent"] != tag:
                 raise SystemExit("Pending trial does not match history.")
         else:
+            if (arm_dir / "STOP").exists():  # touch runs/<arm>/STOP to end a continuous run after this round
+                print(f"{arm}: STOP file found, ending after {len(history)} iterations")
+                break
             if spent(a) >= a["max_total_usd"]:
                 print("Estimated LLM budget exhausted")
                 break

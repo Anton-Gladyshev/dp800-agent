@@ -104,6 +104,16 @@ python -m scripts.find_data --search --follow --out literature_data          # c
 python -m scripts.find_data --download data/external --out literature_data   # worker login node
 ```
 
+## Continuous runs and attribution
+
+An agent arm can run open-ended: set a large `iterations` and a `max_total_usd` cap in its YAML. Each round repeats diagnosis, the Valency literature and resource steps, a proposal, training and the acceptance test. To stop after the current round, create `runs/<arm>/STOP`; restart later with `--resume`. Run a no-literature control (B2-noLit) next to it, then measure what Valency contributed:
+
+```bash
+python -m scripts.attribution --runs runs --arm B2 --control B2-noLit
+```
+
+A gain counts as Valency-specific only when the control never reached the same setting or the change used a resource found through Valency.
+
 ## Freeze decisions and evaluate once
 
 The best checkpoint for each seed uses validation mIoU. Across trials the candidate must improve mean validation mIoU by more than `selection.accept_margin` (0.003 by default). This is a selection rule, not a significance test. All validation and test scores use the original mask resolution. Probabilities are resized before classification. Ignored pixels are excluded. Report signed martensite area bias and mean absolute error in percentage points alongside per-phase precision, recall and IoU.
