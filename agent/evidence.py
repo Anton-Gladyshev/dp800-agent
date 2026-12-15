@@ -17,7 +17,8 @@ READ_TOOLS = (
     "semantic_search_papers", "search_by_abstract", "search_by_abstract_batch",
     "search_by_title", "get_paper_by_id", "get_paper_versions", "find_similar_papers",
     "get_citing_papers", "search_by_author", "search_by_category", "search_by_venue",
-    "search_cross_category", "filter_papers_with_doi",
+    "search_cross_category", "filter_papers_with_doi", "search_by_comments", "filter_by_license",
+    "search_by_venue", "get_author_papers",
 )
 
 

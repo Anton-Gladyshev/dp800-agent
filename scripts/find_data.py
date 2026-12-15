@@ -41,12 +41,14 @@ QUERIES = [
 ]
 OPEN = re.compile(r"^(cc-?by|cc0|cc-zero|mit|bsd|apache|gpl|lgpl|mpl|odc|unlicense|isc)", re.I)
 LINK = re.compile(r"https?://(?:www\.)?(github\.com|zenodo\.org|doi\.org/10\.5281/zenodo|figshare\.com|"
-                  r"kaggle\.com|materialsdata\.nist\.gov|data\.mendeley\.com|huggingface\.co)[^\s\"'<>)\]},;]*", re.I)
+                  r"kaggle\.com|materialsdata\.nist\.gov|data\.mendeley\.com|huggingface\.co)"
+                  r"""[^\s\\"'<>)\]},;]*""", re.I)
 UA = {"User-Agent": "dp800-agent-find-data/1.0"}
 WEIGHT_ENCODERS = ("resnet34", "resnet50")  # encoders in agent/schema.py with MicroNet weights
 # General tools that papers cite or that arXiv HTML pages link to. They are not data or weights.
 SKIP = re.compile(r"github\.com/(brucemiller/LaTeXML|fchollet/keras|keras-team|pytorch|tensorflow|qubvel/"
-                  r"segmentation_models|scikit-learn|opencv|numpy|matplotlib|huggingface/transformers|MIC-DKFZ/nnUNet)",
+                  r"segmentation_models|scikit-learn|opencv|numpy|matplotlib|huggingface/transformers|MIC-DKFZ/nnUNet|PLOS/|"
+                  r"dbworth/minimum-area)",
                   re.I)
 
 
@@ -72,14 +74,19 @@ def search_prompt(queries: list[str], seed: str) -> str:
     return f"""Use the Valency research-paper tools to find papers that RELEASE labelled micrograph data or
 pretrained models usable for segmenting steel or metal microstructures (SEM or optical: dual-phase steel,
 martensite, ferrite, bainite, carbides, grain boundaries, metallography; microscopy-pretrained encoders).
-Run semantic_search_papers with category "cond-mat.mtrl-sci" for each query: {json.dumps(queries)}.
-Also call get_citing_papers for {seed}. Copy titles and identifiers exactly from the tool results. Use the
-paper's "id" field verbatim in doi_or_url, including any version suffix such as v1 (for example 2104.11159v1);
-use the DOI only when the record has no arXiv id, and for a citing paper outside the corpus use its
-openalex_work_id URL verbatim. Never invent papers or links.
-Return up to 8 papers most likely to share data or weights as evidence cards. In "finding" quote any data or
-code hint from the abstract or comments verbatim (URLs exactly as given), or write "no data hint".
-In "suggested_change" say how the data or weights could help a 2-class ferrite/martensite U-Net."""
+Use several Valency tools, not only one:
+- semantic_search_papers for each query {json.dumps(queries)}, once with category "cond-mat.mtrl-sci" and once
+  with no category, so PubMed records from data journals (Scientific Data, Data in Brief) are included;
+- find_similar_papers seeded with {seed} and with the best steel dataset paper you find;
+- get_citing_papers for {seed};
+- search_by_comments for author notes that announce data, e.g. '(zenodo OR github OR figshare) (steel OR micrograph)'.
+Copy titles and identifiers exactly from the tool results. Use the paper's "id" field verbatim in doi_or_url,
+including any version suffix such as v1. For a PubMed record give its DOI. For a citing paper outside the
+corpus use its openalex_work_id URL verbatim. Never invent papers or links.
+Return up to 8 papers most likely to share data or weights as evidence cards, preferring dataset papers. In
+"finding" quote any data or code hint from the abstract or comments verbatim (URLs exactly as given), or
+write "no data hint". In "suggested_change" say how the data or weights could help a 2-class
+ferrite/martensite U-Net."""
 
 
 def search(model: str, tools: list[str], rounds: list[list[str]]) -> list[dict]:
@@ -111,8 +118,33 @@ def arxiv_id(p: dict) -> str | None:
 
 
 def _clean(url: str) -> str:
-    url = html.unescape(url).rstrip(".")
+    url = re.sub(r"(\\[nrt]|\s)+$", "", html.unescape(url)).rstrip(".")
     return url.split("#")[0]
+
+
+def _doi(p: dict, texts: list[str]) -> str | None:
+    """The paper's DOI from the card, or from the arXiv metadata (journal DOI)."""
+    raw = p.get("doi_or_url") or p.get("source_id") or ""
+    m = re.match(r"(?:doi:|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)", raw, re.I)
+    if m:
+        return m.group(1)
+    for t in texts:
+        m = re.search(r"<arxiv:doi[^>]*>(10\.[^<]+)</arxiv:doi>", t)
+        if m:
+            return m.group(1)
+    return None
+
+
+def datasets_citing(doi: str) -> list[str]:
+    """Data records (Figshare, Zenodo, institutional repositories) that DataCite links to this paper DOI."""
+    q = urllib.parse.quote(f'relatedIdentifiers.relatedIdentifier:"{doi}"', safe=":")
+    d = _json(f"https://api.datacite.org/dois?query={q}&page%5Bsize%5D=10")
+    out = []
+    for x in (d or {}).get("data", []):
+        a = x.get("attributes", {})
+        if a.get("types", {}).get("resourceTypeGeneral") in ("Dataset", "Collection", "Software", "Image", None):
+            out.append(a.get("url") or f"https://doi.org/{a.get('doi')}")
+    return out
 
 
 def links_for(p: dict) -> tuple[list[str], list[str]]:
@@ -125,12 +157,17 @@ def links_for(p: dict) -> tuple[list[str], list[str]]:
         full = _get(f"https://arxiv.org/html/{aid}")
         if full:
             texts.append(full.decode("utf8", "replace")); seen_in.append("arXiv HTML full text")
-    elif (p.get("doi_or_url") or "").startswith(("10.", "doi:", "https://doi.org")):
-        doi = re.sub(r"^(doi:|https://doi\.org/)", "", p["doi_or_url"])
+    doi = _doi(p, texts)
+    if doi and not aid:
         page = _get(f"https://doi.org/{doi}")
         if page:
             texts.append(page.decode("utf8", "replace")); seen_in.append("publisher landing page")
     found = []
+    if doi:
+        linked = datasets_citing(doi)
+        if linked:
+            seen_in.append("DataCite records linked to the paper DOI")
+        found += linked
     for t in texts:
         for m in LINK.finditer(t):
             u = _clean(m.group(0))
@@ -167,6 +204,19 @@ def resolve(url: str) -> dict:
             lic = rec.get("metadata", {}).get("license")
             out.update(license=lic.get("id") if isinstance(lic, dict) else lic, files=files,
                        size_bytes=sum(f["size"] for f in files), title=rec.get("metadata", {}).get("title"))
+    elif re.search(r"figshare\.com/collections/.*?/(\d{5,})", url):
+        cid = re.search(r"figshare\.com/collections/.*?/(\d{5,})", url).group(1)
+        col = _json(f"https://api.figshare.com/v2/collections/{cid}") or {}
+        arts = _json(f"https://api.figshare.com/v2/collections/{cid}/articles?page_size=100") or []
+        files = []
+        for a in arts:
+            art = _json(f"https://api.figshare.com/v2/articles/{a['id']}") or {}
+            files += [{"key": f["name"], "size": f["size"], "url": f["download_url"]} for f in art.get("files", [])]
+        lic = (col.get("license") or {}).get("name") or next(
+            ((_json(f"https://api.figshare.com/v2/articles/{a['id']}") or {}).get("license", {}).get("name")
+             for a in arts[:1]), None)
+        out.update(kind="figshare", license=lic, files=files, size_bytes=sum(f["size"] for f in files),
+                   title=col.get("title"))
     elif re.search(r"figshare\.com/.*?/(\d{5,})", url):
         aid = re.search(r"figshare\.com/.*?/(\d{5,})", url).group(1)
         art = _json(f"https://api.figshare.com/v2/articles/{aid}")
