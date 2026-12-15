@@ -35,7 +35,8 @@ def prepare(a, args, start):
     return {**shared, "execution": "external" if args.runner or args.stage else "local",
             "remote_fetch": bool(a.get("fetch_runner")),
             **{k: a.get(k) for k in ("backend", "models", "literature", "resources",
-                                     "fetch_resources", "fetch_datasets", "literature_tools")}}
+                                     "fetch_resources", "fetch_datasets", "literature_tools", "fulltext",
+                                     "fulltext_max_papers")}}
 
 
 def weight_options(cfg, a, found):

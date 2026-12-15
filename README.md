@@ -122,6 +122,10 @@ python -m scripts.attribution --runs runs --arm B2 --control B2-noLit
 
 The attribution table identifies papers, cited resources and complete configurations also evaluated by the control. It distinguishes missing control results from attempted alternatives. Unique settings describe search coverage. Causal claims require more evidence. For an estimate of the literature effect, compare B2 with B2-noLit at matched cost and trial counts using the fixed inventory.
 
+## Full-text settings from Valency papers
+
+Valency returns abstracts. With `fulltext: true` (B2 and B3), each iteration reads the open-access text of the first `fulltext_max_papers` verified papers (`agent/fulltext.py`). The PDF comes from arXiv or from Semantic Scholar's `openAccessPdf` (set `S2_API_KEY` for a higher rate limit). PyMuPDF extracts the pages, the methods, experiments and tables pages are kept, and the `fulltext` model lists the settings and results the authors state: optimizer, learning rate and schedule, batch size, steps or epochs, loss and weights, input size and scale, augmentation, encoder and pretraining, data split and reported metrics, plus data and code links. Every value carries its page and a verbatim quote; values whose quote is not found on a page are dropped. Results are cached per paper in `fulltext_cache` and attached to the evidence card as `full_text`, so the proposal can cite a concrete value with its page.
+
 ## Freeze decisions and evaluate once
 
 Each seed keeps the checkpoint with the highest validation mIoU. The supplied B0 config requires a gain greater than 0.003 in mean validation mIoU over the incumbent. Martensite fraction MAE can increase by at most 0.25 percentage points versus **both** the incumbent and B0. This prevents a series of small accepted increases from accumulating. Set `selection.accept_margin` and `selection.max_frac_mae_increase_pp` before B0. The latter can be set to `null` to use only mIoU. These are selection rules. Statistical significance requires a separate analysis.

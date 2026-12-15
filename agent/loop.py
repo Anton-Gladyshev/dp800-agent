@@ -11,7 +11,7 @@ from seg.decision import TARGETS, assess, metrics, selection_rules
 from seg.execution import (add_runner, baseline, check_result, request_identity, require_dispatch,
                            require_open, submit, write_json)
 
-from . import prompts, protocol as research, resources as resource_step, schema
+from . import fulltext, prompts, protocol as research, resources as resource_step, schema
 from .evidence import citation_errors
 from .llm import NO_MATCHING_PAPER, ClaudeCLI, MockLLM
 
@@ -66,6 +66,9 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
         cards = [c for c in r.verified_cards if not (c["id"].startswith("R") and c["id"][1:].isdigit())]
         if not cards:
             raise SystemExit("No usable paper IDs. Use E1, E2, ... for Valency papers.")
+        if a.get("fulltext") and a["backend"] != "mock":
+            # Concrete settings with page and quote from the open-access text of the verified papers.
+            cards = fulltext.enrich(call, llm, a, it, cards, fatal=(CallFailed,))
         with (arm_dir / "evidence.jsonl").open("a") as f:
             for card in cards:
                 f.write(json.dumps(dict(iter=it, queries=queries, **card)) + "\n")

@@ -10,3 +10,4 @@ smoke_*/
 slurm-*.out
 .DS_Store
 literature_data/
+literature_cache/

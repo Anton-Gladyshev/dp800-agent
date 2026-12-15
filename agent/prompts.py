@@ -130,6 +130,9 @@ Current diagnosis:
 
 Evidence cards from the literature:
 {ev}
+Some cards carry "full_text": values the authors state in the paper body, each with its page and a verified
+verbatim quote. Prefer these concrete values over guesses when they fit the diagnosis and the editable keys,
+and name the value and page in your hypothesis.
 {res}
 Editable keys (anything else is fixed):
 {space}
