@@ -1,0 +1,20 @@
+{
+ "train_time_s": 277.2755446434021,
+ "best_epoch": 55,
+ "sec_per_epoch": 4.621259077390035,
+ "peak_gpu_mem_gb": 1.328676864,
+ "final_train_loss": 0.1893019618259536,
+ "val": {
+  "miou": 0.8679977277021581,
+  "iou_ferrite": 0.904476695207747,
+  "iou_martensite": 0.8315187601965692,
+  "pixel_acc": 0.935081916864,
+  "dice_martensite": 0.9080100933362275,
+  "mean_img_miou": 0.8623984739489755,
+  "frac_mae": 0.016811502350699885,
+  "frac_bias": 0.0022219055614755845,
+  "frac_max_err": 0.05687296566971689,
+  "false_to_missed_ratio": 1.0713844950726126,
+  "err_within_2px_of_boundary": 0.677788330511624
+ }
+}

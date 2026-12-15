@@ -1,0 +1,49 @@
+{
+ "arch": "UnetPlusPlus",
+ "encoder": "resnet34",
+ "encoder_weights": "imagenet",
+ "decoder_attention": false,
+ "epochs": 150,
+ "batch_size": 8,
+ "crop": 384,
+ "repeats": 2,
+ "optimizer": "adamw",
+ "lr": 0.0003,
+ "weight_decay": 0.0001,
+ "encoder_lr_mult": 1.0,
+ "scheduler": "onecycle",
+ "warmup_frac": 0.05,
+ "grad_clip": 0.0,
+ "ema_decay": 0.0,
+ "ce_weight": 1.0,
+ "dice_weight": 1.0,
+ "focal_weight": 0.0,
+ "lovasz_weight": 0.0,
+ "tversky_weight": 0.0,
+ "tversky_alpha": 0.5,
+ "class_weights": [
+  1.0,
+  1.0
+ ],
+ "label_smoothing": 0.0,
+ "boundary_weight": 0.0,
+ "boundary_width": 3,
+ "aug_rot_flip": true,
+ "aug_brightness": 0.2,
+ "aug_contrast": 0.1,
+ "aug_gamma": [
+  0.8,
+  1.25
+ ],
+ "aug_noise_prob": 0.3,
+ "aug_blur_prob": 0.0,
+ "aug_scale": [
+  1.0,
+  1.0
+ ],
+ "clahe": false,
+ "tta": true,
+ "martensite_threshold": 0.5,
+ "val_every": 5,
+ "seed": 42
+}

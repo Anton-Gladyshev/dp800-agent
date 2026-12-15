@@ -1,0 +1,47 @@
+{
+ "Paper nnU-Net": {
+  "miou": 0.8798260012022666,
+  "iou_ferrite": 0.9252422679947988,
+  "iou_martensite": 0.8344097344097344,
+  "pixel_acc": 0.9454618716851413,
+  "frac_mae": 0.016393788013606938,
+  "frac_max_err": 0.032279961649089195,
+  "pred_damage_px_share": 0.0006158798728491979
+ },
+ "Paper DBGAN": {
+  "miou": 0.9477697787055679,
+  "iou_ferrite": 0.9692024125130546,
+  "iou_martensite": 0.9263371448980813,
+  "pixel_acc": 0.9777405202182353,
+  "frac_mae": 0.01154790597394817,
+  "frac_max_err": 0.01657490338016071,
+  "pred_damage_px_share": 0.00012346346710545363
+ },
+ "B0 U-Net++ (ours)": {
+  "miou": 0.891437553810001,
+  "iou_ferrite": 0.9331364441819255,
+  "iou_martensite": 0.8497386634380765,
+  "pixel_acc": 0.9514819882436831,
+  "frac_mae": 0.014629604492938177,
+  "frac_max_err": 0.028636625119846604,
+  "pred_damage_px_share": 0.0
+ },
+ "B2 agent E04": {
+  "miou": 0.8927152723204381,
+  "iou_ferrite": 0.9337444158279574,
+  "iou_martensite": 0.8516861288129187,
+  "pixel_acc": 0.9520050493413689,
+  "frac_mae": 0.01752452774870746,
+  "frac_max_err": 0.026600191754554192,
+  "pred_damage_px_share": 0.0
+ },
+ "Ensemble (Valency-guided)": {
+  "miou": 0.8960029573466711,
+  "iou_ferrite": 0.9360555442538219,
+  "iou_martensite": 0.8559503704395204,
+  "pixel_acc": 0.9536621374744338,
+  "frac_mae": 0.013636860209819924,
+  "frac_max_err": 0.023996164908916595,
+  "pred_damage_px_share": 0.0
+ }
+}

@@ -1,0 +1,36 @@
+{
+ "members": [
+  "agent_runs/b2_opus/exps/E04_lovasz_ce_60",
+  "agent_runs/b2_opus/exps/E06_strong_aug_60",
+  "runs/B0",
+  "agent_runs/b2_opus/exps/E02_segformer_mitb2_60"
+ ],
+ "threshold": 0.5,
+ "val_all_members": {
+  "miou": 0.8745912608146004,
+  "iou_ferrite": 0.9097062815632095,
+  "iou_martensite": 0.8394762400659912,
+  "pixel_acc": 0.938667520910758,
+  "frac_mae": 0.01280296377290512,
+  "frac_bias": -0.0006335300351930001,
+  "frac_max_err": 0.041879873294347
+ },
+ "val": {
+  "miou": 0.8757155547589954,
+  "iou_ferrite": 0.9108237451622775,
+  "iou_martensite": 0.8406073643557133,
+  "pixel_acc": 0.9393482227363601,
+  "frac_mae": 0.012759165634538059,
+  "frac_bias": -0.0030781493397340765,
+  "frac_max_err": 0.04551580774853803
+ },
+ "test": {
+  "miou": 0.8960029573466711,
+  "iou_ferrite": 0.9360555442538219,
+  "iou_martensite": 0.8559503704395204,
+  "pixel_acc": 0.9536621374744338,
+  "frac_mae": 0.013636860209819924,
+  "frac_bias": 0.005058008099197252,
+  "frac_max_err": 0.023996164908916595
+ }
+}

@@ -1,0 +1,33 @@
+{
+ "train_time_s": 2221.988938331604,
+ "best_epoch": 105,
+ "sec_per_epoch": 14.81325958887736,
+ "peak_gpu_mem_gb": 2.956783616,
+ "final_train_loss": 0.1513114774392711,
+ "val": {
+  "miou": 0.8731843371038865,
+  "iou_ferrite": 0.9090026923861009,
+  "iou_martensite": 0.8373659818216723,
+  "pixel_acc": 0.9380348798891576,
+  "dice_martensite": 0.9114852349573367,
+  "mean_img_miou": 0.8674750130432216,
+  "frac_mae": 0.013856262698919208,
+  "frac_bias": -0.00339831067180849,
+  "frac_max_err": 0.043463693957115024,
+  "false_to_missed_ratio": 0.8954618934938968,
+  "err_within_2px_of_boundary": 0.6825867695045981
+ },
+ "test": {
+  "miou": 0.891437553810001,
+  "iou_ferrite": 0.9331364441819255,
+  "iou_martensite": 0.8497386634380765,
+  "pixel_acc": 0.9514819882436831,
+  "dice_martensite": 0.9187661805789173,
+  "mean_img_miou": 0.8880163141435056,
+  "frac_mae": 0.014629604492938177,
+  "frac_bias": 0.0052999465256510225,
+  "frac_max_err": 0.028636625119846604,
+  "false_to_missed_ratio": 1.2448969280517381,
+  "err_within_2px_of_boundary": 0.7602124642704418
+ }
+}

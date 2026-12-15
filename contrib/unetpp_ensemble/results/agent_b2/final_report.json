@@ -1,0 +1,309 @@
+{
+ "condition": "B2_single_llm",
+ "model": "claude-opus-5-5",
+ "effort": "high",
+ "fallback_enabled": true,
+ "models_served": [
+  "claude-opus-5-5"
+ ],
+ "selected_run_id": "E04_lovasz_ce_60",
+ "selected_by": "agent",
+ "agent_summary": "Result: none of the changes clearly beat B0. The UNet++/ResNet34 baseline sits at a ceiling of about 0.873 mIoU, which probably comes from label noise. The run I'm shipping, E04 (UNet++/ResNet34, CE + Lov\u00e1sz-softmax instead of CE + Dice, 60 epochs), scores 0.8736 mIoU and 0.0130 frac_mae. B0 scored 0.8732 and 0.0139, which is a statistical tie. I chose E04 because it trains in about 12 min instead of 37, and it matched or slightly beat the reference on both seeds tested (+0.0005 on seed 42, +0.0002 on seed 7). That edge is far below the noise level, so the gain is not established.\n\nFindings (all 60-epoch screens, compared with a matched 60-epoch reference at 0.8731):\n- Training length: 60 epochs gives the same result as 150 (0.8731 vs 0.8732). The validation curve flattens by about epoch 35.\n- Seed noise: re-running the reference with a second seed gave 0.8713. So seed-to-seed spread is about 0.002, and the \u00b10.0015 differences below are not meaningful.\n- No effect (within noise): full 512 crops (0.8730), CE + Lov\u00e1sz (0.8736 / 0.8715 on seed 7), stronger augmentation with scale jitter and blur (0.8721), boundary-weighted CE (0.8718), scSE decoder attention (0.8717, and 2.6x slower).\n- Worse:\n  - Bigger or transformer encoders: EfficientNet-B4 (0.8653), SegFormer MiT-B2 (0.8667). Possible reasons are overfitting on 144 images and, for SegFormer, its quarter-resolution output blurring thin boundaries.\n  - Encoder learning rate cut to 0.1x (0.8671): the encoder needs full fine-tuning because SEM images are so unlike ImageNet.\n  - Weight averaging with EMA 0.999 (0.8678): it hurt at 60 epochs, and its early validation scores were stuck near 0.33, which might be a problem with how normalisation statistics are averaged.\n\nWhy it plateaus: about 68% of errors lie within 2 px of phase boundaries, which matches the 1\u20133 px annotation noise. The images that score worst have consistent, image-specific annotation habits. In tr52 the labelled islands run 1\u20132 px wider than the model predicts, and in tr104 one large low-contrast island is missed. These errors are nearly identical in every model, loss and augmentation variant, so the remaining error looks driven by the labels rather than the model.\n\nLimitations: there are only 20 validation images and two seeds. I didn't test the decision threshold, CLAHE, label smoothing or model ensembling. To get a real improvement I'd expect cleaner or agreed-upon boundary labels, multi-seed ensembling, or SEM-specific pretraining (e.g. MicroNet weights) to matter more than further architecture or loss changes.",
+ "selected_config_changes": {
+  "epochs": 60,
+  "dice_weight": 0.0,
+  "lovasz_weight": 1.0
+ },
+ "val": {
+  "miou": 0.8736,
+  "iou_ferrite": 0.9091,
+  "iou_martensite": 0.8381,
+  "dice_martensite": 0.9119,
+  "frac_mae": 0.013,
+  "frac_bias": -0.0016,
+  "false_to_missed_ratio": 0.9475,
+  "err_within_2px_of_boundary": 0.682
+ },
+ "test": {
+  "miou": 0.8927,
+  "iou_ferrite": 0.9337,
+  "iou_martensite": 0.8517,
+  "dice_martensite": 0.9199,
+  "frac_mae": 0.0175,
+  "frac_bias": 0.0072,
+  "false_to_missed_ratio": 1.3554,
+  "err_within_2px_of_boundary": 0.7539
+ },
+ "b0_val": {
+  "miou": 0.8732,
+  "iou_ferrite": 0.909,
+  "iou_martensite": 0.8374,
+  "dice_martensite": 0.9115,
+  "frac_mae": 0.0139,
+  "frac_bias": -0.0034,
+  "false_to_missed_ratio": 0.8955,
+  "err_within_2px_of_boundary": 0.6826
+ },
+ "b0_test": {
+  "miou": 0.8914,
+  "iou_ferrite": 0.9331,
+  "iou_martensite": 0.8497,
+  "dice_martensite": 0.9188,
+  "frac_mae": 0.0146,
+  "frac_bias": 0.0053,
+  "false_to_missed_ratio": 1.2449,
+  "err_within_2px_of_boundary": 0.7602
+ },
+ "n_experiments": 12,
+ "n_failed": 0,
+ "wall_time_min": 175.1,
+ "gpu_time_min": 172.6,
+ "llm_time_min": 1.5,
+ "llm_calls": 15,
+ "tokens": {
+  "input": 32,
+  "output": 9134,
+  "cache_write": 331534,
+  "cache_read": 46987
+ },
+ "llm_cost_usd_est": 1.85,
+ "human_interventions": 0,
+ "experiments": [
+  {
+   "run_id": "E01_ref_60ep",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60
+   },
+   "val": {
+    "miou": 0.8731,
+    "iou_ferrite": 0.9089,
+    "iou_martensite": 0.8373,
+    "dice_martensite": 0.9114,
+    "frac_mae": 0.0128,
+    "frac_bias": -0.0031,
+    "false_to_missed_ratio": 0.9055,
+    "err_within_2px_of_boundary": 0.6844
+   },
+   "train_min": 15.5
+  },
+  {
+   "run_id": "E02_segformer_mitb2_60",
+   "status": "done",
+   "config_changes": {
+    "arch": "Segformer",
+    "encoder": "mit_b2",
+    "epochs": 60
+   },
+   "val": {
+    "miou": 0.8667,
+    "iou_ferrite": 0.9038,
+    "iou_martensite": 0.8296,
+    "dice_martensite": 0.9069,
+    "frac_mae": 0.0152,
+    "frac_bias": -0.0001,
+    "false_to_missed_ratio": 0.9975,
+    "err_within_2px_of_boundary": 0.672
+   },
+   "train_min": 11.9
+  },
+  {
+   "run_id": "E03_crop512_r1_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "crop": 512,
+    "repeats": 1
+   },
+   "val": {
+    "miou": 0.873,
+    "iou_ferrite": 0.9086,
+    "iou_martensite": 0.8375,
+    "dice_martensite": 0.9115,
+    "frac_mae": 0.013,
+    "frac_bias": -0.0011,
+    "false_to_missed_ratio": 0.9663,
+    "err_within_2px_of_boundary": 0.6884
+   },
+   "train_min": 12.8
+  },
+  {
+   "run_id": "E04_lovasz_ce_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "dice_weight": 0.0,
+    "lovasz_weight": 1.0
+   },
+   "val": {
+    "miou": 0.8736,
+    "iou_ferrite": 0.9091,
+    "iou_martensite": 0.8381,
+    "dice_martensite": 0.9119,
+    "frac_mae": 0.013,
+    "frac_bias": -0.0016,
+    "false_to_missed_ratio": 0.9475,
+    "err_within_2px_of_boundary": 0.682
+   },
+   "train_min": 11.9
+  },
+  {
+   "run_id": "E05_effb4_upp_60",
+   "status": "done",
+   "config_changes": {
+    "encoder": "efficientnet-b4",
+    "epochs": 60
+   },
+   "val": {
+    "miou": 0.8653,
+    "iou_ferrite": 0.9029,
+    "iou_martensite": 0.8277,
+    "dice_martensite": 0.9057,
+    "frac_mae": 0.0166,
+    "frac_bias": -0.0012,
+    "false_to_missed_ratio": 0.9655,
+    "err_within_2px_of_boundary": 0.6534
+   },
+   "train_min": 14.4
+  },
+  {
+   "run_id": "E06_strong_aug_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "aug_blur_prob": 0.2,
+    "aug_scale": [
+     0.75,
+     1.33
+    ]
+   },
+   "val": {
+    "miou": 0.8721,
+    "iou_ferrite": 0.9084,
+    "iou_martensite": 0.8358,
+    "dice_martensite": 0.9106,
+    "frac_mae": 0.0145,
+    "frac_bias": -0.0049,
+    "false_to_missed_ratio": 0.8559,
+    "err_within_2px_of_boundary": 0.6863
+   },
+   "train_min": 11.7
+  },
+  {
+   "run_id": "E07_boundary_w2_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "boundary_weight": 2.0
+   },
+   "val": {
+    "miou": 0.8718,
+    "iou_ferrite": 0.9074,
+    "iou_martensite": 0.8362,
+    "dice_martensite": 0.9108,
+    "frac_mae": 0.0121,
+    "frac_bias": 0.0016,
+    "false_to_missed_ratio": 1.051,
+    "err_within_2px_of_boundary": 0.6739
+   },
+   "train_min": 11.7
+  },
+  {
+   "run_id": "E08_ema999_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "ema_decay": 0.999
+   },
+   "val": {
+    "miou": 0.8678,
+    "iou_ferrite": 0.9051,
+    "iou_martensite": 0.8304,
+    "dice_martensite": 0.9073,
+    "frac_mae": 0.0172,
+    "frac_bias": -0.0041,
+    "false_to_missed_ratio": 0.8798,
+    "err_within_2px_of_boundary": 0.6809
+   },
+   "train_min": 13.1
+  },
+  {
+   "run_id": "E09_enc_lr01_60",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "encoder_lr_mult": 0.1
+   },
+   "val": {
+    "miou": 0.8671,
+    "iou_ferrite": 0.904,
+    "iou_martensite": 0.8302,
+    "dice_martensite": 0.9072,
+    "frac_mae": 0.0152,
+    "frac_bias": 0.0009,
+    "false_to_missed_ratio": 1.0292,
+    "err_within_2px_of_boundary": 0.6519
+   },
+   "train_min": 12.5
+  },
+  {
+   "run_id": "E10_scse_60",
+   "status": "done",
+   "config_changes": {
+    "decoder_attention": true,
+    "epochs": 60
+   },
+   "val": {
+    "miou": 0.8717,
+    "iou_ferrite": 0.9075,
+    "iou_martensite": 0.8358,
+    "dice_martensite": 0.9106,
+    "frac_mae": 0.0147,
+    "frac_bias": -0.0001,
+    "false_to_missed_ratio": 0.9941,
+    "err_within_2px_of_boundary": 0.6715
+   },
+   "train_min": 33.0
+  },
+  {
+   "run_id": "E11_ref_60_seed7",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "seed": 7
+   },
+   "val": {
+    "miou": 0.8713,
+    "iou_ferrite": 0.9067,
+    "iou_martensite": 0.8359,
+    "dice_martensite": 0.9106,
+    "frac_mae": 0.0142,
+    "frac_bias": 0.0041,
+    "false_to_missed_ratio": 1.1394,
+    "err_within_2px_of_boundary": 0.6773
+   },
+   "train_min": 11.8
+  },
+  {
+   "run_id": "E12_lovasz_ce_60_seed7",
+   "status": "done",
+   "config_changes": {
+    "epochs": 60,
+    "dice_weight": 0.0,
+    "lovasz_weight": 1.0,
+    "seed": 7
+   },
+   "val": {
+    "miou": 0.8715,
+    "iou_ferrite": 0.9068,
+    "iou_martensite": 0.8362,
+    "dice_martensite": 0.9108,
+    "frac_mae": 0.0146,
+    "frac_bias": 0.0044,
+    "false_to_missed_ratio": 1.1496,
+    "err_within_2px_of_boundary": 0.6749
+   },
+   "train_min": 12.3
+  }
+ ]
+}

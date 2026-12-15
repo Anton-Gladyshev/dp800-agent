@@ -1,0 +1,67 @@
+{
+ "Paper nnU-Net": {
+  "miou": 0.8791490709635372,
+  "iou_ferrite": 0.925026288985947,
+  "iou_martensite": 0.8332718529411274,
+  "prec_martensite": 0.8975191515602611,
+  "rec_martensite": 0.9208898645096429,
+  "frac_mae_pp": 1.6737289726648734,
+  "frac_bias_pp": 0.7721305869117866,
+  "err_rate_boundary": 0.16008762468082102,
+  "err_rate_interior": 0.013815578409593045,
+  "share_err_boundary": 0.8172052699022906,
+  "small_island_recall": 0.7142857142857143
+ },
+ "Paper DBGAN (leaked)": {
+  "miou": 0.9476319934746513,
+  "iou_ferrite": 0.9691216189589895,
+  "iou_martensite": 0.9261423679903132,
+  "prec_martensite": 0.9810580604529169,
+  "rec_martensite": 0.9430048466459217,
+  "frac_mae_pp": 1.1484407628552964,
+  "frac_bias_pp": -1.1484407628552964,
+  "err_rate_boundary": 0.0794856201200612,
+  "err_rate_interior": 0.0001733848894690258,
+  "share_err_boundary": 0.994379816423698,
+  "small_island_recall": 0.1836734693877551
+ },
+ "B0 U-Net++ (ours)": {
+  "miou": 0.891437553810001,
+  "iou_ferrite": 0.9331364441819255,
+  "iou_martensite": 0.8497386634380765,
+  "prec_martensite": 0.9106957424714434,
+  "rec_martensite": 0.9269809354276386,
+  "frac_mae_pp": 1.4629604492938177,
+  "frac_bias_pp": 0.5299946525651021,
+  "err_rate_boundary": 0.1509799922338018,
+  "err_rate_interior": 0.008986670944232248,
+  "share_err_boundary": 0.8663433188539533,
+  "small_island_recall": 0.673469387755102
+ },
+ "B2 agent E04": {
+  "miou": 0.8927152723204381,
+  "iou_ferrite": 0.9337444158279574,
+  "iou_martensite": 0.8516861288129187,
+  "prec_martensite": 0.9089182147365085,
+  "rec_martensite": 0.9311572481345864,
+  "frac_mae_pp": 1.7524527748707448,
+  "frac_bias_pp": 0.7233737985229427,
+  "err_rate_boundary": 0.14776172676318194,
+  "err_rate_interior": 0.009503459380277598,
+  "share_err_boundary": 0.857116854750637,
+  "small_island_recall": 0.7551020408163265
+ },
+ "Ensemble": {
+  "miou": 0.8960029573466711,
+  "iou_ferrite": 0.9360555442538219,
+  "iou_martensite": 0.8559503704395204,
+  "prec_martensite": 0.9146467980760162,
+  "rec_martensite": 0.9302552088617518,
+  "frac_mae_pp": 1.3636860209819937,
+  "frac_bias_pp": 0.5058008099197254,
+  "err_rate_boundary": 0.14565543967272143,
+  "err_rate_interior": 0.0080196788193919,
+  "share_err_boundary": 0.8751134100790631,
+  "small_island_recall": 0.7142857142857143
+ }
+}
