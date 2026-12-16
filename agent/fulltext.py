@@ -110,6 +110,56 @@ def locate_pdf(card: dict) -> tuple[str | None, str | None]:
     return None, None
 
 
+EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query={}&format=json&resultType=lite"
+PMC_OA = "https://pmc-oa-opendata.s3.amazonaws.com/{0}/{0}.json"  # NIH PMC Open Access dataset (AWS Open Data)
+
+
+def _pmc_oa_pdf(doi: str) -> str | None:
+    """PDF in the PMC Open Access dataset for a DOI. Publisher sites (e.g. Elsevier/Cell) refuse scripted
+    downloads with 403 even for open-access papers; PMC serves the same open-licence PDF to scripts."""
+    import urllib.parse
+    b = _get(EPMC.format(urllib.parse.quote(f'DOI:"{doi}"')), limit=2_000_000)
+    try:
+        hits = json.loads(b).get("resultList", {}).get("result", []) if b else []
+    except ValueError:
+        return None
+    pmcid = next((h.get("pmcid") for h in hits if h.get("pmcid")), None)
+    if not pmcid or not re.fullmatch(r"PMC\d+", pmcid):
+        return None
+    url = None
+    for v in range(1, 6):  # newest available version
+        b = _get(PMC_OA.format(f"{pmcid}.{v}"), limit=2_000_000)
+        try:
+            rec = json.loads(b) if b else None
+        except ValueError:
+            rec = None
+        if not rec:
+            break
+        url = rec.get("pdf_url") if rec.get("is_pmc_openaccess") else None
+    prefix = "s3://pmc-oa-opendata/"
+    if isinstance(url, str) and url.startswith(prefix):
+        return "https://pmc-oa-opendata.s3.amazonaws.com/" + url[len(prefix):].split("?")[0]
+    return None
+
+
+def fetch_pdf(card: dict) -> tuple[bytes | None, str | None, str | None]:
+    """(pdf bytes, url, how): arXiv or Semantic Scholar's open-access URL, then the PMC Open Access copy."""
+    url, how = locate_pdf(card)
+    tried = []
+    if url:
+        tried.append((url, how))
+    doi = find_data._doi(card, [])
+    if doi:
+        pmc = _pmc_oa_pdf(doi)
+        if pmc:
+            tried.append((pmc, "PMC Open Access PDF"))
+    for u, h in tried:
+        pdf = _get(u)
+        if pdf and pdf.startswith(b"%PDF"):
+            return pdf, u, h
+    return None, (tried[0][0] if tried else None), (tried[0][1] if tried else None)
+
+
 def read_pages(pdf: bytes) -> dict[int, str]:
     import pymupdf
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
@@ -138,10 +188,9 @@ def read_card(call, llm, a, it, card: dict, cache: Path) -> dict:
     path = cache / f"{card_key(card)}.json"
     if path.exists():
         return json.loads(path.read_text())
-    url, how = locate_pdf(card)
+    pdf, url, how = fetch_pdf(card)
     out = {"paper": card.get("title"), "valency_id": card.get("source_id") or card.get("doi_or_url"),
            "pdf_url": url, "source": how, "values": [], "data_links": []}
-    pdf = _get(url) if url else None
     if not pdf or not pdf.startswith(b"%PDF"):
         out["status"] = "no open-access full text" if not url else "PDF download failed"
     else:

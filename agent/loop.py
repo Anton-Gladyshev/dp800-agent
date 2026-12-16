@@ -11,7 +11,7 @@ from seg.decision import TARGETS, assess, metrics, selection_rules
 from seg.execution import (add_runner, baseline, check_result, request_identity, require_dispatch,
                            require_open, submit, write_json)
 
-from . import figures, fulltext, prompts, structured, protocol as research, resources as resource_step, schema
+from . import figures, fulltext, prompts, provenance, structured, protocol as research, resources as resource_step, schema
 from .evidence import citation_errors
 from .llm import NO_MATCHING_PAPER, ClaudeCLI, MockLLM
 
@@ -25,7 +25,7 @@ def spent(a):
                if r["kind"] == "llm" and r["arm"] == a["arm"])
 
 
-def synth_route(llm, a, it, arm_dir: Path) -> list[dict]:
+def synth_route(llm, a, it, arm_dir: Path, questions=None) -> list[dict]:
     """Valency route finding: which paper's method best simulates DP800-like micrographs, and with what parameters.
 
     Refreshed every `synth_route_every` iterations. The verified cards get IDs S1, S2, ... and are stored in
@@ -33,10 +33,11 @@ def synth_route(llm, a, it, arm_dir: Path) -> list[dict]:
     `synthetic` key must cite at least one of them."""
     path = arm_dir / "synth_route.json"
     old = json.loads(path.read_text()) if path.exists() else None
-    if old and it - old["iter"] < int(a.get("synth_route_every", 5)):
+    if old and it - old["iter"] < int(a.get("synth_route_every", 5)) and not questions:
         return old["cards"]
     try:
-        r = call(llm, a, it, "synth_route", prompts.synth_route(a.get("synthetic_reference", {})), prompts.LIT_SCHEMA)
+        r = call(llm, a, it, "synth_route", prompts.synth_route(a.get("synthetic_reference", {}), questions),
+                 prompts.LIT_SCHEMA)
     except CallFailed as e:
         if "budget" in str(e) or not old:
             raise
@@ -49,7 +50,7 @@ def synth_route(llm, a, it, arm_dir: Path) -> list[dict]:
     write_json(path, {"iter": it, "cards": cards})
     with (arm_dir / "synth_route.jsonl").open("a") as f:
         f.write(json.dumps({"iter": it, "cards": cards}) + "\n")
-    ledger.append(a["runs"], {"kind": "synth_route", "arm": a["arm"], "iter": it,
+    ledger.append(a["runs"], {"kind": "synth_route", "arm": a["arm"], "iter": it, "questions": questions or [],
                               "cards": [{k: c.get(k) for k in ("id", "title", "doi_or_url", "method", "suggested_change",
                                                                "figure_status", "figure_data") if k in c}
                                         for c in cards]})
@@ -92,6 +93,12 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     hyps, queries = d.get("hypotheses"), d.get("queries")
     if not isinstance(hyps, list) or not isinstance(queries, list) or not queries:
         raise SystemExit("Invalid diagnosis. No training started.")
+    # Questions the previous proposal could not answer from its cards go to Valency in this iteration.
+    oq_path = arm_dir / "open_questions.json"
+    asked = [q for q in (json.loads(oq_path.read_text()).get("questions", []) if oq_path.exists() else [])
+             if isinstance(q, str) and q.strip()][:2] if lit else []
+    if asked and not a.get("data_only"):
+        queries = asked + [q for q in queries if q not in asked]
     cards = []
     if lit and not a.get("data_only"):
         # Slower self-hosted models may need fewer queries per call to finish within the turn limit.
@@ -109,7 +116,7 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                 f.write(json.dumps(dict(iter=it, queries=queries, **card)) + "\n")
 
     if lit and a.get("allow_synthetic"):
-        cards = cards + synth_route(llm, a, it, arm_dir)
+        cards = cards + synth_route(llm, a, it, arm_dir, asked if a.get("data_only") else None)
 
     found, resource_error = None, None
     if lit and a.get("resources"):
@@ -141,6 +148,8 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                   + citation_errors(ids, citable, lit))
         if lit and not errors and not set(ids) & {c["id"] for c in cards}:
             errors.append("cite at least one literature card as well")
+        if not errors and isinstance(changes, dict):
+            errors += provenance.errors(changes, p.get("provenance"), {c["id"] for c in citable}, lit)
         if (not errors and isinstance(changes, dict) and changes.get("synthetic")
                 and not set(ids) & {c["id"] for c in cards if c.get("route")}):
             errors.append("a synthetic generator must cite a synthesis-route card (S1, S2, ...)")
@@ -169,7 +178,14 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                resources=[r["id"] for r in (found or []) if not errors and r["id"] in ids],
                cited_resources=[{k: r.get(k) for k in ("id", "url", "valency_paper", "weight_sha256", "license")}
                                 for r in (found or []) if not errors and r["id"] in ids],
-               mock=a["backend"] == "mock", accepted=False)
+               mock=a["backend"] == "mock", accepted=False,
+               provenance=provenance.normalise(p.get("provenance")) if not errors else {},
+               valency_share=provenance.share(changes, p.get("provenance"), {c["id"] for c in cards}
+                                              | {r["id"] for r in (found or [])}) if not errors else None,
+               asked_questions=asked,
+               open_questions=[q for q in (p.get("open_questions") or []) if isinstance(q, str)][:2] if lit else [])
+    if lit:
+        write_json(oq_path, {"iter": it, "questions": rec["open_questions"]})
     if errors:
         rec.update(status="invalid_proposal", error="; ".join(errors))
     else:

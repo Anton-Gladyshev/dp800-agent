@@ -48,8 +48,10 @@ PROPOSE_SCHEMA = {
         "evidence_ids": {"type": "array", "items": {"type": "string"}},
         "target_metric": {"type": "string", "enum": ["miou", "small_island_recall", "fraction_mae_pp", "boundary_error"]},
         "expected_effect": {"type": "string"},
+        "provenance": {"type": "object"},
+        "open_questions": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
     },
-    "required": ["changes", "hypothesis", "evidence_ids", "target_metric", "expected_effect"],
+    "required": ["changes", "hypothesis", "evidence_ids", "target_metric", "expected_effect", "provenance"],
 }
 
 
@@ -109,7 +111,10 @@ augmentation, post-processing). Return up to 8 distinct papers with unique card 
 "basis": ..., "method": ..., "limitation": ...}}]}}"""
 
 
-def synth_route(reference: dict) -> str:
+def synth_route(reference: dict, questions=None) -> str:
+    ask = ("\nThe last proposal could not ground these parameters in a paper. Search Valency for them specifically and "
+           "put concrete published numbers (with the figure or table) into the cards:\n- " + "\n- ".join(questions)
+           + "\n") if questions else ""
     return f"""Use the Valency tools. Find the published method that best SIMULATES dual-phase ferrite/martensite
 steel micrographs like ours (DP800, Nital-etched SEM, bright martensite islands in darker ferrite), so that we can
 generate synthetic image + exact mask pairs for training a segmentation model.
@@ -121,6 +126,8 @@ Our generator supports: martensite_fraction [lo, hi], grain_size_px, island_size
 random|boundary|banded|mixed, texture procedural|real_patches, noise, blur, n_images, fraction of training crops.
 For each useful paper write a card. Use "suggested_change" for a concrete recipe for OUR synthetic key (values
 and why, or why the method does not fit), and "finding" for the evidence that it transfers to real images.
+Prefer papers that state numbers we can use: martensite fraction, martensite island size and ferrite grain size
+(or their ratio) in DP steels, and the placement of martensite.{ask}
 Rank the cards best route first. Return up to 6 cards as JSON:
 {{"cards": [{{"id": "S1", "title": ..., "year": ..., "doi_or_url": ..., "finding": ..., "suggested_change": ...,
 "basis": ..., "method": ..., "limitation": ...}}]}}"""
@@ -177,6 +184,16 @@ a paper ID. """ + (_datasets(datasets) if datasets is not None else
                    "External datasets are for provenance only and cannot be added to training.\n")
     rule = ("Cite at least one relevant card ID from this iteration. Do not invent IDs. If none applies, return no changes."
             if use_literature else "There is no literature access in this arm. Use your own knowledge and return evidence_ids as [].")
+    keys_note = "every sub-parameter of synthetic as synthetic.<name>, " if synthetic is not None else ""
+    prov = (f"""
+Provenance: this experiment shows how literature found through the Valency MCP drives each decision. For every
+changed key ({keys_note}other keys as written) give provenance {{"key": {{"source": ..., "detail": ...}}}}.
+source is a card ID from this iteration whenever a card supports the value (detail: the value, and the figure,
+page or sentence it comes from), "dp800_stats" only for numbers measured on our own training set, or
+"assumption" when no card gives the value. Ground as many values as possible in cards. For each assumption,
+add a specific literature question to open_questions (at most 2); they are searched with Valency next time."""
+            if use_literature else """
+Provenance: for every changed key give provenance {"key": {"source": "assumption" or "dp800_stats", "detail": ...}}.""")
     return f"""{TASK}
 
 Current best config:
@@ -205,6 +222,6 @@ Specify flat dotted keys in changes. Link the diagnosis to the proposed method a
 Predeclare one target_metric to improve: miou or small_island_recall (higher), fraction_mae_pp or
 boundary_error (lower). Choose a measured metric. Describe the predicted change in expected_effect.
 The selection rule in the config still requires an mIoU gain and limits increases in fraction MAE.
-{rule}
+{rule}{prov}
 Return JSON: {{"changes": {{"dotted.key": value, ...}}, "hypothesis": "...", "evidence_ids": {'["E1"]' if use_literature else '[]'},
-"target_metric": "...", "expected_effect": "..."}}"""
+"target_metric": "...", "expected_effect": "...", "provenance": {{...}}{', "open_questions": [...]' if use_literature else ''}}}"""

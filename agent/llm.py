@@ -238,8 +238,11 @@ class MockLLM:
                                 "boundary loss thin phase segmentation microscopy"]}
         else:
             data = dict(self.PROPOSALS[self.i % len(self.PROPOSALS)])
-            if "no literature access" in prompt:
+            lit_arm = "no literature access" not in prompt
+            if not lit_arm:
                 data["evidence_ids"] = []
+            src = data["evidence_ids"][0] if lit_arm else "assumption"
+            data["provenance"] = {k: {"source": src, "detail": "mock"} for k in data["changes"]}
             self.i += 1
         return LLMResult(data, json.dumps(data), f"mock:{model}", cost_usd=0.0, input_tokens=len(prompt) // 4,
                          output_tokens=60, seconds=0.01, num_turns=1,

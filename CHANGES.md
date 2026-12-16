@@ -1,5 +1,14 @@
 # Transfer notes
 
+## 2026-12-16 · Every decision traceable to Valency
+
+The project's aim is to show how literature found through the Valency MCP drives the agent's decisions. That is now built into the workflow:
+
+- **Per-parameter provenance** (`agent/provenance.py`). A proposal must give a source for every changed key, and for every `synthetic` sub-parameter as `synthetic.<name>`. A source is a Valency-verified card ID from this iteration, `dp800_stats` (measured on our training set) or `assumption`. Literature arms must ground at least one parameter in a card, and proposals that break these rules are rejected before training. Each iteration records `provenance` and `valency_share` in the ledger.
+- **Open questions back to Valency.** A proposal can list up to 2 literature questions for values it could only assume. They are put first in the next iteration's Valency queries. In line 2 they force a synthesis-route refresh that targets those numbers.
+- **Usage report** (`scripts/valency_trace.py --runs <runs>`). Gives Valency calls per step, verified tool calls, papers and cost, plus one table row per iteration: the change, the cited Valency papers with DOIs, the source of each parameter, the questions sent back, and the result.
+- **Open-access PDFs via PMC.** Publisher sites such as Cell/Elsevier answer scripted downloads with 403 even for open-access papers, and Semantic Scholar sometimes links only a landing page. Full-text and figure steps now fall back to the same open-licence PDF in the NIH PMC Open Access dataset, found through Europe PMC by DOI. A failed download is not cached, so it is retried later.
+
 ## 2026-12-16 · Structured replies, figure reading, line 2 on the line 1 recipe, HPC GPUs
 
 Two ideas from the matextract book (https://matextract.pub, MIT licence), reimplemented here:

@@ -125,9 +125,8 @@ def read_card(call, llm, a, it, card: dict, cache: Path) -> dict:
     path = cache / f"{fulltext.card_key(card)}.json"
     if path.exists():
         return json.loads(path.read_text())
-    url, how = fulltext.locate_pdf(card)
+    pdf, url, how = fulltext.fetch_pdf(card)
     out = {"paper": card.get("title"), "pdf_url": url, "source": how, "figures": []}
-    pdf = fulltext._get(url) if url else None
     if not pdf or not pdf.startswith(b"%PDF"):
         out["status"] = "no open-access full text" if not url else "PDF download failed"
     else:
@@ -147,8 +146,9 @@ def read_card(call, llm, a, it, card: dict, cache: Path) -> dict:
                            for e in (r.data or {}).get("figures", []) if e.get("shows") != "other"]
                 out["figures"] = _verify(entries, pages)
                 out["status"] = "read"
-    cache.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out, indent=1))
+    if out["status"] != "PDF download failed":  # a failed download is retried at the next route refresh
+        cache.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(out, indent=1))
     return out
 
 

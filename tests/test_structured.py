@@ -12,7 +12,7 @@ from agent.prompts import PROPOSE_SCHEMA
 
 
 GOOD = {"changes": {"optim.lr": 0.001}, "hypothesis": "h", "evidence_ids": ["E1"],
-        "target_metric": "miou", "expected_effect": "+0.01"}
+        "target_metric": "miou", "expected_effect": "+0.01", "provenance": {"optim.lr": {"source": "E1", "detail": "d"}}}
 
 
 def _cli_out(result_text, cost=0.0):
