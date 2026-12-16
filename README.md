@@ -10,7 +10,7 @@ Can a paper help a model find tiny islands of martensite? The agent searches the
 
 ![A five-step example showing a missed phase, Valency search, hypothesis, HPC trial and evidence trace.](docs/media/workflow.gif)
 
-[Animated tour](docs/index.html) · [HPC guide](HPC.md) · [Workflow reference](docs/workflow.md) · [Transfer notes](CHANGES.md)
+[Two-page quickstart (PDF)](docs/Agent-Become-HUMAN-Quickstart.pdf) · [Animated tour](docs/index.html) · [HPC guide](HPC.md) · [Workflow reference](docs/workflow.md) · [Transfer notes](CHANGES.md)
 
 **Play the tour offline.** Open `docs/index.html` in your browser after cloning the repo. You can also download that single file using GitHub’s **Download raw file** button.
 

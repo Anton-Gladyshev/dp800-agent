@@ -1,6 +1,6 @@
 # Agent: Become HUMAN · HPC guide
 
-[Quick start](README.md#quick-start-on-slurm) · [Configure](#1-choose-a-setup) · [Slurm](#2-configure-the-scheduler) · [Submit](#3-submit-from-the-controller) · [Final evaluation](#4-finish-on-the-hpc) · [Windows](#windows-controller-with-a-jump-host-and-apptainer-workers) · [Migration](#migrate-an-existing-setup)
+[Quick start](README.md#quick-start-on-slurm) · [Two-page guide (PDF)](docs/Agent-Become-HUMAN-Quickstart.pdf) · [Configure](#1-choose-a-setup) · [Slurm](#2-configure-the-scheduler) · [Submit](#3-submit-from-the-controller) · [Final evaluation](#4-finish-on-the-hpc) · [Windows](#windows-controller-with-a-jump-host-and-apptainer-workers) · [Migration](#migrate-an-existing-setup)
 
 The **controller** runs Claude Code and Valency MCP, records decisions and submits trials. The **worker** keeps the DP800 images, runs training and saves checkpoints. Only the controller needs service credentials.
 
