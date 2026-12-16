@@ -172,8 +172,11 @@ def enrich(call, llm, a, it, cards: list[dict], fatal=()) -> list[dict]:
     for card in cards[: int(a.get("figure_max_papers", 3))]:
         try:
             got = read_card(call, llm, a, it, card, cache)
-        except fatal:
-            raise
+        except fatal as e:
+            if "budget" in str(e):
+                raise
+            print(f"Figures skipped for {card.get('title', '')[:60]}: {e}")
+            continue
         except Exception as e:  # unreadable paper: skip it, the round continues
             print(f"Figures skipped for {card.get('title', '')[:60]}: {e}")
             continue

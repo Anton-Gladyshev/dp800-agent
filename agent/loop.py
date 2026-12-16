@@ -39,10 +39,12 @@ def synth_route(llm, a, it, arm_dir: Path, questions=None) -> list[dict]:
         r = call(llm, a, it, "synth_route", prompts.synth_route(a.get("synthetic_reference", {}), questions),
                  prompts.LIT_SCHEMA)
     except CallFailed as e:
-        if "budget" in str(e) or not old:
+        # Only spend limits stop the run. A failed or unmatched route search keeps the previous cards (or none:
+        # then this round cannot propose synthetic data) and is retried at the next iteration.
+        if "budget" in str(e):
             raise
         print(f"Synthesis route not refreshed: {e}")
-        return old["cards"]
+        return old["cards"] if old else []
     cards = [dict(c, id=f"S{i + 1}", route=True) for i, c in enumerate(r.verified_cards)]
     if a.get("figure_extract") and a["backend"] != "mock":
         # Martensite fraction, island/grain size, morphology read from the papers' micrographs (agent/figures.py).
