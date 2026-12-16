@@ -83,6 +83,10 @@ python -m agent.loop --agent-config configs/agent_b3.yaml
 python -m agent.loop --agent-config configs/agent_b2_nolit.yaml
 ```
 
+### Valency route finding for synthetic training data
+
+In literature arms with `allow_synthetic: true`, Valency route finding is its own step. Every `synth_route_every` iterations (default 5), the controller asks the literature model to search Valency for the published method that best simulates dual-phase ferrite/martensite SEM micrographs. Each verified paper becomes a synthesis-route card (S1, S2, ...) with a concrete recipe for the generator in `seg/synth.py`. The cards are saved to `<runs>/<arm>/synth_route.json`, the history to `synth_route.jsonl`, and the ledger records them as `kind: synth_route`. The agent may then set the `synthetic` key, which adds procedural micrographs with exact masks to training only. Such a proposal must cite at least one S card, so every trial records the paper its generator follows. External open datasets work the same way through `allow_external_data` and `extra_data`. See CHANGES.md.
+
 Use those last three commands as written only if the controller also has a training GPU. For remote training append the runner flag in [HPC.md](HPC.md). The default pilot allows three iterations per agent arm. Adjust the common budget before starting. The CLI limit is USD 3 per invocation and the estimated guard is USD 60 per arm. Unknown bills after a timeout and provider-side overruns remain possible. Review spend before resuming.
 
 The agent sends configuration, validation diagnostics including sample IDs, and research queries to the configured services. Use approved, non-sensitive IDs. It does not send SEM images. B2/B3 stop if evidence cannot be verified. Cards and tool-result hashes establish retrieval, while the scientific interpretation still needs review. See `runs/<arm>/evidence.jsonl`, `history.jsonl` and the controller ledger.

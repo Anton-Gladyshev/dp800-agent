@@ -99,16 +99,29 @@ augmentation, post-processing). Return up to 8 distinct papers with unique card 
 "basis": ..., "method": ..., "limitation": ...}}]}}"""
 
 
-SYNTH_QUERY = ("synthetic generation of dual-phase ferrite martensite steel microstructure images for training "
-               "segmentation (Voronoi Laguerre tessellation, martensite placement, texture, GAN, sim-to-real)")
+def synth_route(reference: dict) -> str:
+    return f"""Use the Valency tools. Find the published method that best SIMULATES dual-phase ferrite/martensite
+steel micrographs like ours (DP800, Nital-etched SEM, bright martensite islands in darker ferrite), so that we can
+generate synthetic image + exact mask pairs for training a segmentation model.
+Run several searches covering: tessellation-based DP microstructure generators (Voronoi/Laguerre, RVE, DRAGen-type
+martensite placement, banding), synthetic micrograph rendering and texture, sim-to-real results for microscopy
+segmentation, and learned generators (GAN, diffusion, CycleGAN refinement) with their failure modes.
+Our measured training-set reference (native pixels): {json.dumps(reference)}.
+Our generator supports: martensite_fraction [lo, hi], grain_size_px, island_size_px (native pixels), placement
+random|boundary|banded|mixed, texture procedural|real_patches, noise, blur, n_images, fraction of training crops.
+For each useful paper write a card. Use "suggested_change" for a concrete recipe for OUR synthetic key (values
+and why, or why the method does not fit), and "finding" for the evidence that it transfers to real images.
+Rank the cards best route first. Return up to 6 cards as JSON:
+{{"cards": [{{"id": "S1", "title": ..., "year": ..., "doi_or_url": ..., "finding": ..., "suggested_change": ...,
+"basis": ..., "method": ..., "limitation": ...}}]}}"""
 
 
 def _synthetic(reference: dict) -> str:
     return f"""
 Synthetic training data: the synthetic key adds procedurally generated ferrite/martensite micrographs with exact
-masks to TRAINING only. Decide whether and how to use it from the evidence cards (one literature query each
-iteration asks how to simulate dual-phase microstructures). Ground the method and every parameter in a cited
-card where possible (tessellation and grain size, martensite fraction and island size, placement along grain
+masks to TRAINING only. The synthesis-route cards S1, S2, ... come from a dedicated Valency search for the best
+way to simulate dual-phase micrographs. Decide whether and how to use it from them; a synthetic proposal must
+cite at least one S card. Ground the method and every parameter in a cited card where possible (tessellation and grain size, martensite fraction and island size, placement along grain
 boundaries / triple junctions or in bands, procedural vs real-texture rendering). Measured DP800 training-set
 reference (native pixels): {json.dumps(reference)}. Start with a modest fraction; synthetic images that do
 not look like the real micrographs can lower validation scores. Set synthetic to null to remove it.

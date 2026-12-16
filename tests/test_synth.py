@@ -49,3 +49,29 @@ class SynthTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteTests(unittest.TestCase):
+    def test_route_cards_recorded_and_reused(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from agent import loop
+        cards = [{"id": "E9", "title": "t", "doi_or_url": "10.1/x", "finding": "f", "suggested_change": "s",
+                  "basis": "abstract", "method": "m", "limitation": "l"}]
+        with tempfile.TemporaryDirectory() as t:
+            a = {"arm": "B2", "runs": t, "synthetic_reference": {}, "synth_route_every": 5}
+            arm = Path(t) / "B2"
+            arm.mkdir()
+            fake = mock.Mock(return_value=mock.Mock(verified_cards=cards))
+            with mock.patch.object(loop, "call", fake):
+                got = loop.synth_route(None, a, 3, arm)
+                self.assertEqual([c["id"] for c in got], ["S1"])
+                self.assertTrue(got[0]["route"])
+                loop.synth_route(None, a, 6, arm)   # reused within the refresh interval
+                self.assertEqual(fake.call_count, 1)
+                loop.synth_route(None, a, 8, arm)   # refreshed
+                self.assertEqual(fake.call_count, 2)
+            rows = [json.loads(x) for x in (Path(t) / "ledger.jsonl").read_text().splitlines()]
+            self.assertEqual([r["kind"] for r in rows], ["synth_route", "synth_route"])

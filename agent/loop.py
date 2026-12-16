@@ -25,9 +25,36 @@ def spent(a):
                if r["kind"] == "llm" and r["arm"] == a["arm"])
 
 
+def synth_route(llm, a, it, arm_dir: Path) -> list[dict]:
+    """Valency route finding: which paper's method best simulates DP800-like micrographs, and with what parameters.
+
+    Refreshed every `synth_route_every` iterations. The verified cards get IDs S1, S2, ... and are stored in
+    synth_route.json / synth_route.jsonl and in the ledger (kind=synth_route). A proposal that sets the
+    `synthetic` key must cite at least one of them."""
+    path = arm_dir / "synth_route.json"
+    old = json.loads(path.read_text()) if path.exists() else None
+    if old and it - old["iter"] < int(a.get("synth_route_every", 5)):
+        return old["cards"]
+    try:
+        r = call(llm, a, it, "synth_route", prompts.synth_route(a.get("synthetic_reference", {})), prompts.LIT_SCHEMA)
+    except CallFailed as e:
+        if "budget" in str(e) or not old:
+            raise
+        print(f"Synthesis route not refreshed: {e}")
+        return old["cards"]
+    cards = [dict(c, id=f"S{i + 1}", route=True) for i, c in enumerate(r.verified_cards)]
+    write_json(path, {"iter": it, "cards": cards})
+    with (arm_dir / "synth_route.jsonl").open("a") as f:
+        f.write(json.dumps({"iter": it, "cards": cards}) + "\n")
+    ledger.append(a["runs"], {"kind": "synth_route", "arm": a["arm"], "iter": it,
+                              "cards": [{k: c.get(k) for k in ("id", "title", "doi_or_url", "method", "suggested_change")}
+                                        for c in cards]})
+    return cards
+
+
 def call(llm, a, it, step, prompt, shape):
     """Stop when a step fails. Never substitute unverified literature or retry unknown bills."""
-    lit = step in ("literature", "resources")  # both use Valency and are verified the same way
+    lit = step in ("literature", "resources", "synth_route")  # all use Valency and are verified the same way
     remaining = a["max_total_usd"] - spent(a)
     if remaining <= 0:
         raise CallFailed(f"{a['arm']} reached the estimated LLM budget. No new call made.")
@@ -63,8 +90,6 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     if lit:
         # Slower self-hosted models may need fewer queries per call to finish within the turn limit.
         lit_queries = queries[: int(a["literature_max_queries"])] if a.get("literature_max_queries") else queries
-        if a.get("allow_synthetic"):  # let the literature decide how to simulate DP micrographs
-            lit_queries = list(lit_queries) + [prompts.SYNTH_QUERY]
         r = call(llm, a, it, "literature", prompts.literature(lit_queries, hyps), prompts.LIT_SCHEMA)
         # Reserve R<number> for resources, distinct from all literature citations.
         cards = [c for c in r.verified_cards if not (c["id"].startswith("R") and c["id"][1:].isdigit())]
@@ -76,6 +101,9 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
         with (arm_dir / "evidence.jsonl").open("a") as f:
             for card in cards:
                 f.write(json.dumps(dict(iter=it, queries=queries, **card)) + "\n")
+
+    if lit and a.get("allow_synthetic"):
+        cards = cards + synth_route(llm, a, it, arm_dir)
 
     found, resource_error = None, None
     if lit and a.get("resources"):
@@ -104,6 +132,9 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
         errors = schema.validate(changes, extra=allow_extra, synthetic=allow_synth) + citation_errors(ids, citable, lit)
         if lit and not errors and not set(ids) & {c["id"] for c in cards}:
             errors.append("cite at least one literature card as well")
+        if (not errors and isinstance(changes, dict) and changes.get("synthetic")
+                and not set(ids) & {c["id"] for c in cards if c.get("route")}):
+            errors.append("a synthetic generator must cite a synthesis-route card (S1, S2, ...)")
         target = p.get("target_metric")
         if not isinstance(target, str) or target not in TARGETS or metrics(best)[target] is None:
             errors.append("choose a measured target_metric from " + ", ".join(TARGETS))
