@@ -34,11 +34,20 @@ def normalise(prov) -> dict:
     return out
 
 
+def _expand(p: dict, need: list[str]) -> dict:
+    """A single entry for "synthetic" stands for each of its sub-parameters that has no entry of its own."""
+    if "synthetic" in p:
+        for k in need:
+            if k.startswith("synthetic.") and k not in p:
+                p[k] = dict(p["synthetic"])
+    return p
+
+
 def errors(changes, prov, card_ids: set[str], use_literature: bool) -> list[str]:
     need = keys(changes)
     if not need:
         return []
-    p = normalise(prov)
+    p = _expand(normalise(prov), need)
     missing = [k for k in need if k not in p]
     if missing:
         return [f"give provenance for every changed parameter; missing: {missing}"]
@@ -53,7 +62,7 @@ def errors(changes, prov, card_ids: set[str], use_literature: bool) -> list[str]
 
 def share(changes, prov, card_ids: set[str]) -> dict:
     need = keys(changes)
-    p = normalise(prov)
+    p = _expand(normalise(prov), need)
     by = {"valency": 0, "dp800_stats": 0, "assumption": 0}
     for k in need:
         src = p.get(k, {}).get("source", "assumption")

@@ -181,7 +181,8 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                cited_resources=[{k: r.get(k) for k in ("id", "url", "valency_paper", "weight_sha256", "license")}
                                 for r in (found or []) if not errors and r["id"] in ids],
                mock=a["backend"] == "mock", accepted=False,
-               provenance=provenance.normalise(p.get("provenance")) if not errors else {},
+               provenance=provenance._expand(provenance.normalise(p.get("provenance")), provenance.keys(changes))
+               if not errors else {},
                valency_share=provenance.share(changes, p.get("provenance"), {c["id"] for c in cards}
                                               | {r["id"] for r in (found or [])}) if not errors else None,
                asked_questions=asked,
