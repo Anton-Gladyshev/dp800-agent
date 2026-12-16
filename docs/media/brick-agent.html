@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Brick agent</title>
+<style>
+:root{color-scheme:dark;--ink:#f7f6ff;--faint:#a5a3b8;--line:#ffffff1a}
+html,body{margin:0;padding:0;background:transparent;overflow:hidden}
+svg{display:block;width:100%;height:auto;font-family:inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+</style>
+</head>
+<body>
+<svg id="sv" viewBox="-8 0 1116 488" role="img" aria-label="A tiny brick robot grows one brick per step: it asks the Valency orb, reads papers, proposes a recipe, passes a citation gate and trains on a small HPC rack. Meanwhile it sorts micrograph pieces into ferrite and martensite bins, with many mistakes early and almost none at the end, until it becomes a steel segmenter. Loops.">
+<defs id="defs">
+<pattern id="micS" width="60" height="60" patternUnits="userSpaceOnUse" patternTransform="scale(.55)"><rect width="60" height="60" fill="#6d6a7d"/><path d="M6 8c6-4 14 0 12 6s-10 6-13 2-3-5 1-8zM34 4c5-2 12 2 10 7s-8 4-11 1-2-6 1-8zM40 30c7-3 15 3 12 9s-12 5-14 0 0-7 2-9zM10 36c5-1 9 4 6 8s-9 3-10-1 1-6 4-7zM24 22c3-1 6 2 4 4s-6 2-6 0 0-3 2-4zM46 50c4 0 6 4 3 6s-7 1-6-2 1-4 3-4z" fill="#b4b1c2"/></pattern>
+<pattern id="segS" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="scale(.82)"><rect width="40" height="40" fill="#6479c0"/><path d="M4 6c4-3 10 0 8 4s-7 4-9 1-2-3 1-5zM23 3c3-1 8 1 7 5s-6 3-8 1-1-4 1-6zM27 20c5-2 10 2 8 6s-8 3-9 0 0-5 1-6zM7 24c3-1 6 3 4 5s-6 2-7-1 1-4 3-4z" fill="#c0956a"/></pattern>
+<radialGradient id="orbG" cx=".38" cy=".34" r=".75"><stop offset="0" stop-color="#fff1e4"/><stop offset=".45" stop-color="#f2b089"/><stop offset="1" stop-color="#c8693f"/></radialGradient>
+<radialGradient id="vglowG"><stop offset="0" stop-color="#e88a5c" stop-opacity=".38"/><stop offset=".5" stop-color="#9760ff" stop-opacity=".14"/><stop offset="1" stop-color="#9760ff" stop-opacity="0"/></radialGradient>
+<radialGradient id="flashG"><stop offset="0" stop-color="#f3ecff" stop-opacity=".9"/><stop offset=".5" stop-color="#bb9bff" stop-opacity=".35"/><stop offset="1" stop-color="#bb9bff" stop-opacity="0"/></radialGradient>
+<radialGradient id="memG"><stop offset="0" stop-color="#9760ff" stop-opacity=".42"/><stop offset=".6" stop-color="#9760ff" stop-opacity=".12"/><stop offset="1" stop-color="#9760ff" stop-opacity="0"/></radialGradient>
+<linearGradient id="beamG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ccb3ff" stop-opacity=".6"/><stop offset="1" stop-color="#ae8aff" stop-opacity=".06"/></linearGradient>
+<linearGradient id="mlineG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ccb3ff" stop-opacity="0"/><stop offset=".5" stop-color="#ccb3ff"/><stop offset="1" stop-color="#ccb3ff" stop-opacity="0"/></linearGradient>
+<linearGradient id="floorG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".12" stop-color="#fff" stop-opacity=".1"/><stop offset=".88" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#000" flood-opacity=".45"/></filter>
+<clipPath id="scrClip" clipPathUnits="userSpaceOnUse"><rect id="scrR" x="-31" y="-175" width="0" height="40"/></clipPath>
+</defs>
+<rect x="0" y="440" width="1100" height="1" fill="url(#floorG)"/>
+
+<!-- Valency -->
+<circle id="vglow" cx="135" cy="185" r="110" fill="url(#vglowG)"/>
+<circle id="vring" cx="135" cy="185" r="62" fill="none" stroke="#e8946a" stroke-width="2.5" opacity="0"/>
+<circle id="vring2" cx="135" cy="185" r="62" fill="none" stroke="#bb9bff" stroke-width="2" opacity="0"/>
+<g id="vped"></g>
+<g id="vorb" transform="translate(135,185)">
+ <circle r="58" fill="url(#orbG)"/>
+ <ellipse cx="-18" cy="-27" rx="22" ry="11" fill="#fff" opacity=".35" transform="rotate(-25 -18 -27)"/>
+ <path d="M-18-11l18-11 18 11v22l-18 11-18-11z" fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round" opacity=".92"/>
+ <circle r="4.5" fill="#fff"/>
+</g>
+<text x="135" y="336" text-anchor="middle" fill="#a5a3b8" style="font-size:25px;font-weight:550;letter-spacing:.01em">Valency</text>
+
+<!-- HPC rack -->
+<g id="rack"></g>
+<g id="ring" opacity="0"><circle cx="1060" cy="170" r="16" fill="none" stroke="#ffffff1a" stroke-width="4.5"/><circle id="ringc" cx="1060" cy="170" r="16" fill="none" stroke="#bb9bff" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="0 999" transform="rotate(-90 1060 170)"/></g>
+<g id="rdone" opacity="0" transform="translate(1060,170)"><circle r="16" fill="#5fbf98"/><path d="M-6.5 0.5l4.2 4.2 8.5-8.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>
+
+<!-- citation gate -->
+<g id="gate"></g>
+<rect id="beam" x="952" y="300" width="44" height="140" rx="6" fill="#e3bf7c" opacity=".12"/>
+<circle id="glamp" cx="974" cy="268" r="8" fill="#e3bf7c"/>
+<path id="gchk" d="M969 268l3.5 3.5 6.5-7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+
+<!-- bins -->
+<g id="bins"></g>
+
+<!-- conveyor -->
+<rect x="10" y="446" width="472" height="22" rx="11" fill="#1c1a29" stroke="#ffffff1a"/>
+<line id="stripes" x1="26" y1="457" x2="466" y2="457" stroke="#fff" stroke-opacity=".08" stroke-width="6" stroke-dasharray="10 16" stroke-linecap="round"/>
+<circle cx="21" cy="457" r="5" fill="#4a4760"/><circle cx="471" cy="457" r="5" fill="#4a4760"/>
+<g id="pieces"></g>
+
+<!-- scanner beam + robot -->
+<polygon id="scan" points="0,0 0,0 0,0" fill="url(#beamG)" opacity="0"/>
+<circle id="mglow" cx="0" cy="0" r="1" fill="url(#memG)" opacity="0"/>
+<ellipse id="shadow" cx="560" cy="442" rx="30" ry="5" fill="#000" opacity=".45"/>
+<g id="agent"></g>
+<rect id="mline" x="0" y="0" width="0" height="3" rx="1.5" fill="url(#mlineG)" opacity="0"/>
+
+<!-- proposal card (abstract: no text) -->
+<g id="prop" opacity="0" filter="url(#sh)">
+ <rect width="200" height="104" rx="18" fill="#17152a" stroke="#ffffff1a"/>
+ <rect x="20" y="20" width="74" height="9" rx="4.5" fill="#f7f6ff" opacity=".8"/>
+ <circle cx="26" cy="50" r="5.5" fill="#e8946a"/><rect x="40" y="46" width="110" height="7" rx="3.5" fill="#a5a3b8" opacity=".6"/>
+ <circle cx="26" cy="68" r="5.5" fill="#bb9bff"/><rect x="40" y="64" width="86" height="7" rx="3.5" fill="#a5a3b8" opacity=".6"/>
+ <circle cx="26" cy="86" r="5.5" fill="#6f6c84"/><rect x="40" y="82" width="98" height="7" rx="3.5" fill="#a5a3b8" opacity=".6"/>
+</g>
+<g id="fx"></g>
+<g id="fly"></g>
+</svg>
+<script>
+{
+const $=id=>document.getElementById(id);
+const NS='http://www.w3.org/2000/svg';
+const mk=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lerp=(a,b,k)=>a+(b-a)*k,rnd=(a,b)=>a+Math.random()*(b-a);
+const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16);const c=[n>>16,(n>>8)&255,n&255].map(v=>Math.max(0,Math.min(255,Math.round(f>1?v+(255-v)*(f-1)*2:v*f))));return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join('')};
+const C={body:'#7466c4',body2:'#6558b0',legs:'#54489a',hip:'#332e4f',head:'#d9cff5',eye:'#17142a',white:'#dcd8ec',grey:'#8a869e',dark:'#2a2739',mint:'#5fbf98',val:'#e8946a',ferr:'#6479c0',mart:'#c0956a',acc:'#bb9bff',acc2:'#ccb3ff',screen:'#141225',led:'#86e0b8',ledOff:'#2b3532',card:'#1d1a30'};
+const SV=$('sv'),DEFS=$('defs'),GR={};
+function grad(col){if(!GR[col]){const id='bg'+col.slice(1);const lg=mk('linearGradient',{id,x1:0,y1:0,x2:0,y2:1},DEFS);mk('stop',{offset:0,'stop-color':shade(col,1.06)},lg);mk('stop',{offset:1,'stop-color':shade(col,.88)},lg);GR[col]=`url(#${id})`}return GR[col]}
+// a soft toy brick: studs on top, gentle gradient, faint highlight
+function brick(p,x,y,w,h,col,studs=true){const g=mk('g',{},p);const r=Math.min(6,h/3,w/3);
+ if(studs){const n=Math.max(1,Math.round(w/22)),sw=w/n;for(let i=0;i<n;i++){const sx=x+i*sw+sw*.2,ww=sw*.6;mk('rect',{x:sx,y:y-7,width:ww,height:9,rx:3,fill:shade(col,.88)},g);mk('rect',{x:sx+1,y:y-7,width:Math.max(1,ww-2),height:4,rx:2,fill:shade(col,1.08)},g)}}
+ mk('rect',{x,y,width:w,height:h,rx:r,fill:grad(col),stroke:shade(col,.75),'stroke-width':1},g);
+ mk('rect',{x:x+4,y:y+3,width:Math.max(3,w*.28),height:2.5,rx:1.25,fill:'#fff',opacity:.25},g);
+ return g}
+
+/* ---------- scenery ---------- */
+const vp=$('vped');brick(vp,81,259,40,16,'#3d3953');brick(vp,121,259,28,16,C.val);brick(vp,149,259,40,16,'#3d3953');brick(vp,71,275,128,20,'#302c44',false);
+const RK=$('rack'),LED=[];brick(RK,1032,200,56,240,'#1f1d2d',true);
+for(let j=0;j<8;j++){mk('rect',{x:1038,y:212+j*27,width:44,height:20,rx:5,fill:'#2a2739'},RK);mk('rect',{x:1069,y:220+j*27,width:8,height:4,rx:2,fill:'#3d3a50'},RK);for(let c=0;c<3;c++)LED.push(mk('circle',{cx:1045+c*7.5,cy:222+j*27,r:2.4,fill:C.ledOff},RK))}
+const GT=$('gate');for(let r=0;r<5;r++){brick(GT,930,412-r*28,20,28,'#4a4662',false);brick(GT,998,412-r*28,20,28,'#4a4662',false)}brick(GT,922,284,104,16,'#4a4662',true);
+const BINS={};
+function bin(key,x,col,label){const g=mk('g',{},$('bins'));mk('rect',{x:x+6,y:386,width:108,height:20,rx:7,fill:shade(col,.55)},g);const inner=mk('g',{},g);
+ brick(g,x,396,120,68,col,true);const t=mk('text',{x:x+60,y:437,'text-anchor':'middle',fill:'#f7f6ff',opacity:.85,style:'font-size:19px;font-weight:600'},g);t.textContent=label;BINS[key]={x,inner,col}}
+bin('f',664,C.ferr,'ferrite');bin('m',792,C.mart,'martensite');
+
+/* ---------- the robot (local coords, feet at 0,0) ---------- */
+const AG=$('agent'),parts={},PCOL={},PN={},AGLED=[];
+function part(id,col,n,fn,parent=AG){const g=mk('g',{},parent);g.style.opacity=0;fn(g);parts[id]=g;PCOL[id]=col;PN[id]=n;return g}
+function paper(g,y){brick(g,-90,y,32,34,C.white);mk('path',{d:`M-84 ${y+11}h18M-84 ${y+18}h12M-84 ${y+25}h15`,stroke:C.val,'stroke-width':2.2,'stroke-linecap':'round'},g)}
+function claws(g,cx){mk('rect',{x:cx-10,y:-122,width:6,height:18,rx:3,fill:C.grey,transform:`rotate(18 ${cx-7} -122)`},g);mk('rect',{x:cx+4,y:-122,width:6,height:18,rx:3,fill:C.grey,transform:`rotate(-18 ${cx+7} -122)`},g)}
+function badge(g,x){mk('circle',{cx:x,cy:-116,r:7.5,fill:C.mint},g);mk('path',{d:`M${x-3.5} -116l2.5 2.6 4.5-5`,fill:'none',stroke:'#fff','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'},g)}
+function gpu(g,y){mk('rect',{x:10,y,width:32,height:9,rx:3,fill:C.dark},g);for(let i=0;i<3;i++)AGLED.push(mk('circle',{cx:17+i*7,cy:y+4.5,r:2,fill:C.led},g))}
+part('papers1',C.white,1,g=>paper(g,-170));part('papers2',C.white,1,g=>paper(g,-206));part('papers3',C.white,1,g=>paper(g,-242));
+part('base',C.body,5,g=>{brick(g,-38,-84,34,84,C.legs,false);brick(g,4,-84,34,84,C.legs,false);brick(g,-42,-100,84,18,C.hip,false);brick(g,-48,-184,96,86,C.body,true);brick(g,-30,-244,60,56,C.head,true);
+ mk('ellipse',{cx:-11,cy:-221,rx:4.2,ry:5,fill:C.eye},g);mk('ellipse',{cx:11,cy:-221,rx:4.2,ry:5,fill:C.eye},g);mk('path',{d:'M-10-206q10 7 20 0',fill:'none',stroke:C.eye,'stroke-width':3,'stroke-linecap':'round'},g)});
+parts.base.style.opacity=1;
+const ARM={};
+function armG(side){const sx=side<0?-57:57;const g=mk('g',{},AG);ARM[side<0?'L':'R']={el:g,r:0,cx:sx,cy:-176,arm:1};brick(g,side<0?-66:48,-180,18,58,C.body,false);mk('circle',{cx:sx,cy:-116,r:9,fill:C.head},g);return g}
+const aL=armG(-1);part('gripL',C.body2,2,g=>{brick(g,-70,-186,26,68,C.body2,false);claws(g,-57)},aL);
+const aR=armG(1);part('gripR',C.body2,2,g=>{brick(g,44,-186,26,68,C.body2,false);claws(g,57)},aR);
+part('boots',C.dark,2,g=>{brick(g,-42,-24,38,24,C.dark,false);brick(g,4,-24,38,24,C.dark,false)});
+part('pistons',C.grey,2,g=>{for(const x of[-54,46]){mk('rect',{x,y:-94,width:8,height:66,rx:4,fill:C.grey},g);mk('rect',{x:x+1.5,y:-70,width:5,height:30,rx:2.5,fill:'#b9b6c9'},g)}});
+part('treads','#2e2b3e',4,g=>{brick(g,-98,-38,196,40,'#2e2b3e',true);for(const x of[-68,-23,23,68]){mk('circle',{cx:x,cy:-16,r:12,fill:'#454158'},g);mk('circle',{cx:x,cy:-16,r:4,fill:'#8a869e'},g)}});
+part('belt',C.mint,1,g=>{mk('rect',{x:-45,y:-102,width:90,height:11,rx:5.5,fill:C.mint},g);mk('rect',{x:-8,y:-104,width:16,height:15,rx:4,fill:C.white,stroke:C.mint,'stroke-width':2},g)});
+part('plate',C.white,1,g=>{mk('rect',{x:-30,y:-174,width:60,height:32,rx:9,fill:C.white,stroke:'#b9b6c9'},g);[[C.val,-15],[C.body2,0],[C.grey,15]].forEach(([c,x])=>mk('circle',{cx:x,cy:-158,r:5,fill:c},g))});
+part('bezel',C.screen,2,g=>{mk('rect',{x:-37,y:-181,width:74,height:52,rx:10,fill:C.screen},g);mk('rect',{x:-31,y:-175,width:62,height:40,rx:6,fill:'#221f38'},g)});
+let SL;part('screen',C.acc,1,g=>{mk('rect',{x:-31,y:-175,width:62,height:40,rx:6,fill:'url(#micS)'},g);mk('rect',{x:-31,y:-175,width:62,height:40,rx:6,fill:'url(#segS)','clip-path':'url(#scrClip)'},g);SL=mk('rect',{x:-31,y:-175,width:2,height:40,fill:'#f3ecff',opacity:.9},g)});
+part('badge1',C.mint,1,g=>badge(g,-36));part('badge2',C.mint,1,g=>badge(g,-19));part('badge3',C.mint,1,g=>badge(g,-2));
+part('gpu1',C.dark,1,g=>gpu(g,-127));part('gpu2',C.dark,1,g=>gpu(g,-117));part('gpu3',C.dark,1,g=>gpu(g,-107));
+part('pads',C.white,2,g=>{brick(g,-62,-198,32,14,C.white,true);brick(g,30,-198,32,14,C.white,true)});
+part('visor',C.screen,1,g=>{mk('rect',{x:-27,y:-231,width:54,height:20,rx:10,fill:C.screen},g);for(const x of[-11,11])mk('circle',{cx:x,cy:-221,r:4,fill:C.acc2},g)});
+part('lens',C.acc,1,g=>{mk('circle',{cx:11,cy:-221,r:11,fill:C.acc2,'fill-opacity':.35,stroke:C.grey,'stroke-width':3.5},g);mk('path',{d:'M20-213l8 8',stroke:C.grey,'stroke-width':3,'stroke-linecap':'round'},g)});
+part('ears',C.grey,2,g=>{brick(g,-43,-236,13,30,C.grey,false);brick(g,30,-236,13,30,C.grey,false)});
+part('dish',C.white,1,g=>{mk('path',{d:'M37-228l9-22',stroke:C.grey,'stroke-width':3,'stroke-linecap':'round'},g);mk('ellipse',{cx:49,cy:-256,rx:13,ry:6,fill:C.white,stroke:C.grey,'stroke-width':2,transform:'rotate(-28 49 -256)'},g)});
+part('crown',C.white,1,g=>brick(g,-34,-258,68,12,C.white,true));
+let ATIP;part('antenna',C.grey,1,g=>{brick(g,-6,-278,12,26,C.grey,false);ATIP=mk('circle',{cx:0,cy:-286,r:8,fill:'#efc6aa'},g)});
+let BGLOW;part('beacon',C.acc,1,g=>{BGLOW=mk('circle',{cx:0,cy:-293,r:18,fill:'#9760ff',opacity:.35},g);mk('rect',{x:-11,y:-302,width:22,height:18,rx:7,fill:'#ae8aff'},g)});
+part('scanner',C.white,4,g=>{brick(g,-66,-306,16,124,C.grey,false);brick(g,-216,-322,170,16,C.white,true);brick(g,-214,-306,48,30,C.dark,false);mk('circle',{cx:-190,cy:-266,r:17,fill:'#9760ff',opacity:.35},g);mk('circle',{cx:-190,cy:-266,r:10,fill:C.acc2,stroke:C.grey,'stroke-width':4},g)});
+
+const ROUNDS=[
+ {done:true,parts:['visor','antenna','papers1','plate','badge1','gpu1','belt','gripR']},
+ {done:true,parts:['lens','ears','papers2','pads','badge2','gpu2','boots','gripL']},
+ {done:false,parts:['crown','dish','papers3','bezel','badge3','gpu3',null,'pistons']},
+];
+const FIN=['treads','screen','scanner','beacon'];
+const STAGE=[.34,.52,.7,.86,1.05];
+let PRE=5;for(const r of ROUNDS)for(const p of r.parts)if(p)PRE+=PN[p];
+let TOTAL=PRE;for(const p of FIN)TOTAL+=PN[p];
+
+/* ---------- state, clock, tweens ---------- */
+const ag={x:560,y:440,s:STAGE[0],sq:1,shake:0};
+const wp=(x,y)=>[ag.x+x*ag.s,ag.y+y*ag.s];
+let clock=0,last=performance.now(),gen=0;
+let valOn=false,training=false,segOn=false,ringOn=false,memOn=false,nbricks=5,errAcc=.45;
+const PG={v:0},MEM={v:0};
+const A=[];
+const io=k=>k<.5?2*k*k:1-((-2*k+2)**2)/2,back=k=>{const c=1.6;return 1+(c+1)*((k-1)**3)+c*((k-1)**2)},lin=k=>k;
+function tw(s,to,d,e=io,path){return new Promise(res=>{const f={};for(const k in to)f[k]=s[k];A.push({s,f,to,d:Math.max(1,d),t0:clock,e,res,path,g:gen})})}
+const wait=d=>new Promise(res=>A.push({d:Math.max(1,d),t0:clock,res,g:gen}));
+function ap(s){if(!s||!s.el||s===ag)return;if(s.arm){s.el.setAttribute('transform',`rotate(${s.r.toFixed(1)} ${s.cx} ${s.cy})`);return}
+ s.el.setAttribute('transform',`translate(${s.x.toFixed(1)},${s.y.toFixed(1)}) rotate(${(s.r||0).toFixed(1)}) scale(${(s.s??1).toFixed(3)})`);s.el.style.opacity=s.o??1}
+function runTweens(){for(let i=A.length-1;i>=0;i--){const a=A[i];if(a.g!==gen){A.splice(i,1);continue}
+ const k=Math.min(1,(clock-a.t0)/a.d);
+ if(a.s){const e=a.e(k);
+  if(a.path){const[p0,p1,p2]=a.path;a.s.x=(1-e)**2*p0[0]+2*(1-e)*e*p1[0]+e*e*p2[0];a.s.y=(1-e)**2*p0[1]+2*(1-e)*e*p1[1]+e*e*p2[1];for(const q in a.to)if(q!=='x'&&q!=='y')a.s[q]=a.f[q]+(a.to[q]-a.f[q])*e}
+  else for(const q in a.to)a.s[q]=a.f[q]+(a.to[q]-a.f[q])*e;
+  ap(a.s)}
+ if(k>=1){A.splice(i,1);a.res()}}}
+
+/* ---------- effects ---------- */
+const FX=$('fx'),FLY=$('fly'),fxs=[];
+function fxAdd(el,o){const it=Object.assign({el,x:0,y:0,vx:0,vy:0,g:0,r:0,vr:0,t:0,life:800,pop:0,grow:0},o);fxs.push(it);return it}
+function burst(x,y,col,n=7){for(let i=0;i<n;i++){const g=mk('g',{},FX);mk('rect',{x:-5,y:-3,width:10,height:7,rx:2,fill:col,stroke:shade(col,.7),'stroke-width':.8},g);mk('rect',{x:-3,y:-6,width:6,height:4,rx:1.5,fill:shade(col,1.08)},g);
+ const a=-Math.PI/2+rnd(-1.3,1.3),sp=rnd(.16,.38);fxAdd(g,{x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,g:.0011,vr:rnd(-.6,.6),life:rnd(600,900)})}}
+function redX(x,y){const g=mk('g',{},FX);mk('circle',{r:12,fill:'#e0606c'},g);mk('path',{d:'M-4.5-4.5l9 9M4.5-4.5l-9 9',stroke:'#fff','stroke-width':2.6,'stroke-linecap':'round'},g);fxAdd(g,{x,y,vy:-.03,life:1000,pop:1})}
+function flash(x,y){const c=mk('circle',{r:10,fill:'url(#flashG)'},FX);fxAdd(c,{x,y,life:900,grow:1})}
+function updFx(dt){for(let i=fxs.length-1;i>=0;i--){const f=fxs[i];f.t+=dt;f.vy+=f.g*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.r+=f.vr*dt;const k=f.t/f.life;
+ let s=1,o=k<.6?1:1-(k-.6)/.4;if(f.pop)s=k<.15?k/.15*1.15:1;if(f.grow){s=1+k*30;o=1-k}
+ f.el.setAttribute('transform',`translate(${f.x.toFixed(1)},${f.y.toFixed(1)}) rotate(${f.r.toFixed(0)}) scale(${s.toFixed(2)})`);f.el.style.opacity=Math.max(0,o);
+ if(k>=1){f.el.remove();fxs.splice(i,1)}}}
+
+/* ---------- flying tokens (no text) ---------- */
+function token(kind){const g=mk('g',{filter:'url(#sh)'},FLY);
+ if(kind==='q'){mk('circle',{r:16,fill:C.card,stroke:'#bb9bff66','stroke-width':1.5},g);const t=mk('text',{y:7,'text-anchor':'middle',fill:C.acc2,style:'font-size:20px;font-weight:700'},g);t.textContent='?'}
+ if(kind==='card'){mk('rect',{x:-24,y:-30,width:48,height:60,rx:9,fill:C.card,stroke:'#ffffff1a'},g);mk('rect',{x:-24,y:-30,width:48,height:14,rx:7,fill:C.val},g);mk('rect',{x:-24,y:-22,width:48,height:6,fill:C.val},g);mk('path',{d:'M-14-4h28M-14 6h20M-14 16h24',stroke:'#a5a3b8','stroke-width':3,'stroke-linecap':'round',opacity:.7},g)}
+ if(kind==='cube'){mk('rect',{x:-24,y:-17,width:48,height:34,rx:9,fill:C.card,stroke:'#ffffff1a'},g);[[C.val,-10],[C.acc,0],['#6f6c84',10]].forEach(([c,x])=>mk('circle',{cx:x,cy:0,r:4,fill:c},g))}
+ if(kind==='json'){mk('rect',{x:-30,y:-15,width:60,height:30,rx:15,fill:C.card,stroke:'#ffffff1a'},g);mk('circle',{cx:-14,cy:0,r:6,fill:C.mint},g);mk('path',{d:'M-17 0l2 2 3.5-4',fill:'none',stroke:'#fff','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round'},g);mk('path',{d:'M-2-4h18M-2 4h12',stroke:'#a5a3b8','stroke-width':3,'stroke-linecap':'round'},g)}
+ return {el:g,x:0,y:0,r:0,s:1,o:1}}
+async function fly(kind,from,mid,to,d=1000){const t=token(kind);t.x=from[0];t.y=from[1];t.s=.4;ap(t);await tw(t,{s:1},d,io,[from,mid,to]);await tw(t,{s:.3,o:0},200);t.el.remove()}
+
+/* ---------- snapping bricks on ---------- */
+async function snap(id,i,k,target){
+ if(target===undefined)target=lerp(STAGE[i],STAGE[i+1],(k+1)/8);
+ if(id&&parts[id]){const g=parts[id];const st={el:g,x:0,y:-70,r:0,s:1,o:0};ap(st);await tw(st,{y:0,o:1},380,back);g.removeAttribute('transform');
+  let cx=0,cy=-150;try{const b=g.getBBox();cx=b.x+b.width/2;cy=b.y+b.height/2}catch(e){}
+  const[wx,wy]=wp(cx,cy);burst(wx,wy,PCOL[id]);nbricks+=PN[id]}
+ await Promise.all([tw(ag,{s:target},440,back),(async()=>{await tw(ag,{sq:.86},90);await tw(ag,{sq:1},320,back)})()]);
+}
+
+/* ---------- sorting job (runs the whole time) ---------- */
+const BELT=$('pieces');let belt=[];const PICK=460,PY=432,SPAWN=34,GAP=42,MAXP=10;
+const SHAPES=['M-14-4C-15-12-6-16 2-15S15-9 15-1 10 13 1 14-13 6-14-4z','M-12-9C-6-16 8-15 13-8S14 8 7 13-9 15-13 7-16-3-12-9z','M-15 0C-15-9-9-14 0-14S16-6 14 3 6 15-3 14-15 9-15 0z'];
+function newPiece(x=SPAWN,s=0){const type=Math.random()<.5?'f':'m';const g=mk('g',{},BELT);
+ const body=mk('path',{d:SHAPES[(Math.random()*3)|0],fill:type==='f'?'#6d6a7d':'#aeabbd',stroke:'rgba(255,255,255,.1)','stroke-width':1},g);
+ mk('path',{d:type==='f'?'M-6-3h.1M5 4h.1M-1 7h.1':'M-9-6l11 8M-3-10l12 9M-11 3l8 6',fill:'none',stroke:type==='f'?'rgba(255,255,255,.3)':'rgba(255,255,255,.65)','stroke-width':type==='f'?3:2,'stroke-linecap':'round'},g);
+ const p={el:g,body,type,x,y:PY,r:rnd(-20,20),s,o:1,seg:false};ap(p);return p}
+function reveal(p){if(p.seg)return;p.seg=true;p.body.setAttribute('fill',p.type==='f'?C.ferr:C.mart)}
+const sortProg=()=>segOn?1:.85*Math.pow(Math.min(1,(nbricks-5)/(PRE-5)),.7);
+function handW(){const a=ARM.L.r*Math.PI/180;return wp(-57-64*Math.sin(a),-176+64*Math.cos(a))}
+async function sortOne(p){const prog=sortProg();errAcc+=.55-.53*prog;const err=errAcc>=1;if(err)errAcc-=1;const T=lerp(1,.32,prog),AL=ARM.L;
+ FLY.appendChild(p.el);
+ await tw(AL,{r:38},240*T);
+ const h=handW();await tw(p,{},280*T,io,[[p.x,p.y],[(p.x+h[0])/2,Math.min(p.y,h[1])-30],h]);
+ tw(AL,{r:-8},420*T);
+ const want=err?(p.type==='f'?'m':'f'):p.type,b=BINS[want],tx=b.x+60+rnd(-28,28),ty=386;
+ if(err&&prog<.75&&Math.random()<.7){await tw(p,{r:p.r+30},150*T);await tw(p,{r:p.r-60,y:p.y+26},200*T);await tw(p,{r:p.r+30,y:p.y-26},240*T,back)}
+ const top=Math.min(p.y,ty)-lerp(70,130,prog);
+ await tw(p,{r:p.r+(err?260:120)},650*T,io,[[p.x,p.y],[(p.x+tx)/2,top],[tx,ty]]);
+ reveal(p);b.inner.appendChild(p.el);
+ await tw(p,{y:396,r:p.r+10},140);
+ while(b.inner.childNodes.length>6)b.inner.firstChild.remove();
+ tw(AL,{r:0},220*T);
+ if(err)redX(b.x+60,360)}
+async function sorter(my){while(my===gen){const p=belt[0];if(!p||p.x<PICK-.5){await wait(80);continue}belt.shift();await sortOne(p);await wait(lerp(420,40,sortProg()))}}
+
+const PR={el:$('prop'),x:700,y:116,s:1,o:0},RD={el:$('rdone'),x:1060,y:170,s:1,o:0};
+function setGate(ok){const c=ok?C.mint:'#e3bf7c';$('beam').setAttribute('fill',c);$('beam').setAttribute('opacity',ok?.22:.12);$('glamp').setAttribute('fill',c);$('gchk').setAttribute('opacity',ok?1:0)}
+async function rackDone(){RD.s=.5;RD.o=0;ap(RD);
+ const rp={el:mk('circle',{r:16,fill:'none',stroke:C.mint,'stroke-width':2.5},FX),x:RD.x,y:RD.y,s:1,o:.6};ap(rp);
+ tw(rp,{s:2,o:0},800,lin).then(()=>rp.el.remove());
+ await tw(RD,{s:1,o:1},380,back)}
+const rackDoneOff=()=>tw(RD,{o:0,s:.85},400);
+
+/* ---------- the agent loop ---------- */
+const ORB=[135,185],GATE=[974,370],RACK=[1060,300];
+const head=()=>wp(0,-235);
+async function round(i){const r=ROUNDS[i];
+ memOn=true;await wait(1400);await snap(r.parts[0],i,0);await wait(350);memOn=false;
+ for(let k=0;k<2;k++){const h=head();await fly('q',h,[(h[0]+ORB[0])/2,Math.min(h[1],ORB[1])-80],ORB,720)}
+ valOn=true;await wait(900);await snap(r.parts[1],i,1);
+ await Promise.all([0,1,2].map(k=>wait(k*170).then(()=>fly('card',ORB,[290+k*60,80],wp(-74,-190),1050))));valOn=false;await snap(r.parts[2],i,2);
+ PR.y=132;PR.o=0;PR.s=1;ap(PR);await tw(PR,{y:116,o:1},420,back);await wait(1000);await snap(r.parts[3],i,3);
+ const c1=token('cube');c1.x=860;c1.y=200;ap(c1);tw(PR,{o:0,s:.9},260);
+ await tw(c1,{},800,io,[[c1.x,c1.y],[945,210],GATE]);setGate(1);await wait(600);await snap(r.parts[4],i,4);setGate(0);
+ await tw(c1,{s:.4},700,io,[[c1.x,c1.y],[1022,230],RACK]);c1.el.remove();
+ training=true;ringOn=true;PG.v=0;await tw(PG,{v:r.done?1:.62},r.done?2300:3000,lin);
+ if(r.done){training=false;ringOn=false;await rackDone()}
+ await snap(r.parts[5],i,5);
+ if(r.done){const h=head();await fly('json',RACK,[820,100],h,1300);memOn=true;
+  await snap(r.parts[6],i,6);await wait(800);memOn=false;rackDoneOff()}
+ else{await wait(1400);await snap(null,i,6)}
+ memOn=true;
+ for(let k=0;k<2;k++){const h=head();await fly('q',h,[h[0]+(k?-90:90),h[1]-100],h,850)}
+ await snap(r.parts[7],i,7);await wait(500);memOn=false;await wait(300);
+}
+async function finale(){
+ ag.shake=3;await wait(800);ag.shake=0;const[fx,fy]=wp(0,-150);flash(fx,fy);burst(fx,fy,C.acc,12);
+ for(let k=0;k<FIN.length;k++){await snap(FIN[k],0,0,lerp(STAGE[3],STAGE[4],(k+1)/FIN.length));await wait(120)}
+ segOn=true;
+ await wait(9000);
+}
+
+function reset(){
+ for(const id in parts){parts[id].style.opacity=id==='base'?1:0;parts[id].removeAttribute('transform')}
+ ag.s=STAGE[0];ag.sq=1;ag.shake=0;ARM.L.r=0;ARM.R.r=0;ap(ARM.L);ap(ARM.R);
+ nbricks=5;
+ FLY.textContent='';FX.textContent='';fxs.length=0;BELT.textContent='';belt=[];for(let i=0;i<MAXP;i++)belt.push(newPiece(PICK-30-i*GAP,1));
+ for(const k in BINS)BINS[k].inner.textContent='';
+ errAcc=.45;
+ PR.o=0;PR.s=1;ap(PR);RD.o=0;ap(RD);setGate(0);ringOn=false;PG.v=0;memOn=false;MEM.v=0;
+ valOn=false;training=false;segOn=false;
+}
+async function run(my){for(let i=0;i<3;i++){await round(i);if(my!==gen)return}await finale();if(my===gen)restart()}
+function restart(){gen++;A.length=0;reset();const my=gen;sorter(my);run(my)}
+
+/* ---------- per-frame drawing ---------- */
+const E={vglow:$('vglow'),vr:$('vring'),vr2:$('vring2'),vorb:$('vorb'),stripes:$('stripes'),ring:$('ring'),ringc:$('ringc'),scan:$('scan'),scrR:$('scrR'),shadow:$('shadow'),mglow:$('mglow'),mline:$('mline')};
+let stripeOff=0;
+function update(dt){const t=clock/1000,prog=sortProg();
+ // conveyor
+ const v=lerp(.05,.22,prog);let moving=false;const scanX=ag.x-190*ag.s;
+ for(let i=0;i<belt.length;i++){const p=belt[i],tg=PICK-i*GAP;if(p.x<tg){p.x=Math.min(tg,p.x+v*dt);moving=true}if(p.s<1)p.s=Math.min(1,p.s+dt/450);if(segOn&&!p.seg&&p.x>scanX)reveal(p);ap(p)}
+ if(belt.length<MAXP&&(!belt.length||belt[belt.length-1].x>SPAWN+GAP))belt.push(newPiece());
+ if(moving){stripeOff-=v*dt;E.stripes.setAttribute('stroke-dashoffset',stripeOff.toFixed(1))}
+ updFx(dt);
+ // Valency glow
+ E.vorb.setAttribute('transform',`translate(135,${(185+Math.sin(t*1.6)*4).toFixed(1)}) scale(${(valOn?1.07+Math.sin(t*8)*.02:1).toFixed(3)})`);
+ E.vglow.setAttribute('opacity',(valOn?1:.6+Math.sin(t*2)*.1).toFixed(2));E.vglow.setAttribute('r',valOn?122:110);
+ [E.vr,E.vr2].forEach((c,j)=>{if(valOn){const k=(t*1.1+j*.5)%1;c.setAttribute('r',(60+k*52).toFixed(1));c.setAttribute('opacity',((1-k)*.6).toFixed(2))}else c.setAttribute('opacity',0)});
+ if(ATIP)ATIP.setAttribute('fill',valOn?(Math.sin(t*10)>0?C.val:'#f3bf9c'):'#efc6aa');
+ // HPC
+ if(training||Math.random()<.05)for(const l of LED)if(Math.random()<(training?.25:.02))l.setAttribute('fill',Math.random()<.55?C.led:C.ledOff);
+ if(training)for(const l of AGLED)if(Math.random()<.18)l.setAttribute('fill',Math.random()<.6?C.led:C.ledOff);
+ E.ring.setAttribute('opacity',ringOn?1:0);E.ringc.setAttribute('stroke-dasharray',`${(PG.v*2*Math.PI*16).toFixed(1)} 999`);
+ // memory glow + scan line on the agent
+ MEM.v+=((memOn?1:0)-MEM.v)*Math.min(1,dt/180);
+ if(MEM.v>.01){const[cx,cy]=wp(0,-150);E.mglow.setAttribute('cx',cx.toFixed(1));E.mglow.setAttribute('cy',cy.toFixed(1));E.mglow.setAttribute('r',(150*ag.s).toFixed(1));
+  E.mglow.setAttribute('opacity',(MEM.v*(.8+.2*Math.sin(t*6))).toFixed(2));
+  const y0=wp(0,-250)[1],y1=wp(0,-8)[1],k=(t*.8)%1,w=130*ag.s;
+  E.mline.setAttribute('x',(ag.x-w/2).toFixed(1));E.mline.setAttribute('width',w.toFixed(1));E.mline.setAttribute('y',lerp(y0,y1,io(k)).toFixed(1));E.mline.setAttribute('opacity',(MEM.v*.8*Math.sin(Math.PI*k)).toFixed(2))}
+ else{E.mglow.setAttribute('opacity',0);E.mline.setAttribute('opacity',0)}
+ // scanner beam + chest screen
+ if(segOn){const[lx,ly]=wp(-190,-256);E.scan.setAttribute('points',`${lx-8*ag.s},${ly} ${lx+8*ag.s},${ly} ${lx+30},446 ${lx-30},446`);E.scan.setAttribute('opacity',(.7+Math.sin(t*7)*.15).toFixed(2));
+  const k=(t/2.2)%1,w=62*Math.min(1,k*1.25);E.scrR.setAttribute('width',w.toFixed(1));if(SL)SL.setAttribute('x',(-31+Math.min(60,w)).toFixed(1));
+  if(BGLOW)BGLOW.setAttribute('opacity',(.28+.2*Math.sin(t*5)).toFixed(2))}
+ else E.scan.setAttribute('opacity',0);
+ // robot
+ const bob=Math.sin(t*2.4)*1.5*ag.s,sh=ag.shake?rnd(-1,1)*ag.shake:0,sx=ag.s*(1+(1-ag.sq)*.6),sy=ag.s*ag.sq;
+ AG.setAttribute('transform',`translate(${(ag.x+sh).toFixed(1)},${(ag.y+bob).toFixed(1)}) scale(${sx.toFixed(3)},${sy.toFixed(3)})`);
+ E.shadow.setAttribute('rx',((parts.treads.style.opacity==='1'?105:52)*ag.s).toFixed(1));E.shadow.setAttribute('ry',(8*ag.s).toFixed(1));
+}
+
+/* ---------- static final frame (reduced motion) ---------- */
+function staticFinal(){reset();for(const id in parts)parts[id].style.opacity=1;
+ ag.s=STAGE[4];nbricks=TOTAL;segOn=true;training=true;ringOn=true;PG.v=.62;
+ for(const k of['f','m'])for(let i=0;i<5;i++){const p=newPiece(0,1);p.type=k;reveal(p);p.x=BINS[k].x+20+i*20;p.y=396;BINS[k].inner.appendChild(p.el);ap(p)}
+ clock=1700;update(0)}
+
+/* ---------- loop: runs only while visible and on screen ---------- */
+let raf=0,inView=true;
+const active=()=>!reduce&&!document.hidden&&inView;
+function frame(now){raf=0;if(!active())return;const dt=Math.min(50,now-last);last=now;clock+=dt;runTweens();update(dt);raf=requestAnimationFrame(frame)}
+function wake(){if(active()&&!raf){last=performance.now();raf=requestAnimationFrame(frame)}}
+document.addEventListener('visibilitychange',wake);
+if('IntersectionObserver' in window)new IntersectionObserver(es=>{inView=es[es.length-1].isIntersecting;wake()}).observe(SV);
+if(reduce)staticFinal();else{restart();wake()}
+}
+</script>
+</body>
+</html>
