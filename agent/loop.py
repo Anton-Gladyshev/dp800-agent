@@ -63,6 +63,8 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     if lit:
         # Slower self-hosted models may need fewer queries per call to finish within the turn limit.
         lit_queries = queries[: int(a["literature_max_queries"])] if a.get("literature_max_queries") else queries
+        if a.get("allow_synthetic"):  # let the literature decide how to simulate DP micrographs
+            lit_queries = list(lit_queries) + [prompts.SYNTH_QUERY]
         r = call(llm, a, it, "literature", prompts.literature(lit_queries, hyps), prompts.LIT_SCHEMA)
         # Reserve R<number> for resources, distinct from all literature citations.
         cards = [c for c in r.verified_cards if not (c["id"].startswith("R") and c["id"][1:].isdigit())]
@@ -87,14 +89,19 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
             found = []  # never approve a new checkpoint using a stale fetch log
 
     options = research.weight_options(cfg, a, found)
-    space = research.action_space(schema.describe(), a, options)
+    allow_extra = bool(a.get("allow_external_data"))
+    datasets = {r["id"]: r for r in (found or []) if r.get("fetched") and r.get("open")
+                and not r.get("weights") and r.get("inventory")} if allow_extra else {}
+    allow_synth = bool(a.get("allow_synthetic"))
+    space = research.action_space(schema.describe(extra=allow_extra, synthetic=allow_synth), a, options)
     prompt = prompts.propose(part, best, history, cards, space, schema.MAX_CHANGES, lit, hypotheses=hyps,
-                             resources=found)
+                             resources=found, datasets=datasets if allow_extra else None,
+                             synthetic=a.get("synthetic_reference", {}) if allow_synth else None)
     citable = cards + [{"id": r["id"]} for r in (found or []) if r.get("fetched")]
     for step in ("propose", "propose_fix"):
         p = call(llm, a, it, step, prompt, prompts.PROPOSE_SCHEMA).data
         changes, ids = p.get("changes"), p.get("evidence_ids")
-        errors = schema.validate(changes) + citation_errors(ids, citable, lit)
+        errors = schema.validate(changes, extra=allow_extra, synthetic=allow_synth) + citation_errors(ids, citable, lit)
         if lit and not errors and not set(ids) & {c["id"] for c in cards}:
             errors.append("cite at least one literature card as well")
         target = p.get("target_metric")
@@ -104,7 +111,7 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
             errors.append("include hypothesis and expected_effect")
         if not errors:
             try:
-                cand = research.candidate(cfg, changes, ids, a, options)
+                cand = research.candidate(cfg, changes, ids, a, options, datasets)
                 if C.fingerprint(cand) in tried:
                     errors.append("configuration already tried")
             except ValueError as e:
@@ -125,8 +132,11 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
                mock=a["backend"] == "mock", accepted=False)
     if errors:
         rec.update(status="invalid_proposal", error="; ".join(errors))
-    elif cand.get("weight_inventory") != cfg.get("weight_inventory"):
-        rec["weight_inventory"] = cand["weight_inventory"]
+    else:
+        if cand.get("weight_inventory") != cfg.get("weight_inventory"):
+            rec["weight_inventory"] = cand["weight_inventory"]
+        if "extra_data" in changes:
+            rec["extra_data"] = cand.get("extra_data", [])
     return rec
 
 
@@ -204,7 +214,11 @@ def main():
             rec["parent"] = tag
             write_json(pending, rec)
         if rec.get("status") != "invalid_proposal":
-            new_cfg = C.with_changes(best_cfg, rec["changes"])
+            new_cfg = C.with_changes(best_cfg, {k: v for k, v in rec["changes"].items() if k != "extra_data"})
+            if "extra_data" in rec:  # resolved worker folders; [] removes external data
+                new_cfg["extra_data"] = rec["extra_data"]
+                if not rec["extra_data"]:
+                    new_cfg.pop("extra_data")
             if "weight_inventory" in rec:
                 new_cfg["weight_inventory"] = rec["weight_inventory"]
             trial_tag = f"it{it:02d}"

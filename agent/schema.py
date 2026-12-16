@@ -34,10 +34,78 @@ SPACE: dict[str, dict] = {
 }
 
 MAX_CHANGES = 3
+EXTRA_NOTE = ("list of up to 2 objects {resource: R-id of a fetched open dataset, images: dir, masks: dir "
+              "(both from its inventory), label_map: {raw mask value: 0 ferrite | 1 martensite | 255 ignore}, "
+              "fraction: share of training crops 0.05-0.5, optional scale}; [] removes external data. "
+              "Training only: validation and test stay DP800")
 
 
-def describe() -> str:
-    lines = []
+SYNTH_NOTE = ("null, or an object {fraction: share of training crops 0.05-0.5, n_images 50-400, "
+              "martensite_fraction: [lo, hi] in 0.02-0.7, grain_size_px 10-400 and island_size_px 2-100 (native "
+              "pixels), placement: random|boundary|banded|mixed, texture: procedural|real_patches, noise 0-0.1, "
+              "blur 0-3}: procedural ferrite/martensite micrographs with exact masks, training only")
+SYNTH_RANGES = {"fraction": (0.05, 0.5), "n_images": (50, 400), "grain_size_px": (10, 400),
+                "island_size_px": (2, 100), "noise": (0.0, 0.1), "blur": (0.0, 3.0)}
+
+
+def validate_synthetic(v) -> list[str]:
+    if v is None:
+        return []
+    if not isinstance(v, dict) or "fraction" not in v:
+        return ["synthetic must be null or an object with at least fraction"]
+    errs = []
+    for k, x in v.items():
+        if k in SYNTH_RANGES:
+            lo, hi = SYNTH_RANGES[k]
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not lo <= x <= hi:
+                errs.append(f"synthetic.{k} must be in [{lo}, {hi}]")
+            elif k == "n_images" and type(x) is not int:
+                errs.append("synthetic.n_images must be an integer")
+        elif k == "martensite_fraction":
+            if not (isinstance(x, list) and len(x) == 2 and all(type(y) in (int, float) and 0.02 <= y <= 0.7 for y in x)
+                    and x[0] <= x[1]):
+                errs.append("synthetic.martensite_fraction must be [lo, hi] with 0.02 <= lo <= hi <= 0.7")
+        elif k == "placement":
+            if x not in ("random", "boundary", "banded", "mixed"):
+                errs.append("synthetic.placement must be random, boundary, banded or mixed")
+        elif k == "texture":
+            if x not in ("procedural", "real_patches"):
+                errs.append("synthetic.texture must be procedural or real_patches")
+        else:
+            errs.append(f"synthetic.{k} is not a generator parameter")
+    return errs
+
+
+def validate_extra(v) -> list[str]:
+    if not isinstance(v, list) or len(v) > 2:
+        return ["extra_data must be a list of at most 2 entries"]
+    errs, total = [], 0.0
+    for i, e in enumerate(v):
+        if not isinstance(e, dict) or set(e) - {"resource", "images", "masks", "label_map", "fraction", "scale"}:
+            errs.append(f"extra_data[{i}] needs only resource, images, masks, label_map, fraction, scale")
+            continue
+        if not all(isinstance(e.get(k), str) and e[k] for k in ("resource", "images", "masks")):
+            errs.append(f"extra_data[{i}] needs resource, images and masks strings")
+        lm = e.get("label_map")
+        if not isinstance(lm, dict) or not lm or not all(
+                str(k).isdigit() and type(x) is int and x in (0, 1, 255) for k, x in lm.items()):
+            errs.append(f"extra_data[{i}].label_map must map raw integer values to 0, 1 or 255")
+        f = e.get("fraction")
+        if isinstance(f, bool) or not isinstance(f, (int, float)) or not 0.05 <= f <= 0.5:
+            errs.append(f"extra_data[{i}].fraction must be in [0.05, 0.5]")
+        else:
+            total += f
+        if "scale" in e and e["scale"] not in SPACE["input.scale"]["choices"]:
+            errs.append(f"extra_data[{i}].scale must be one of {SPACE['input.scale']['choices']}")
+    if total > 0.6:
+        errs.append("extra_data fractions must sum to at most 0.6")
+    return errs
+
+
+def describe(extra: bool = False, synthetic: bool = False) -> str:
+    lines = [f"- extra_data: {EXTRA_NOTE}"] if extra else []
+    if synthetic:
+        lines.append(f"- synthetic: {SYNTH_NOTE}")
     for k, s in SPACE.items():
         if "choices" in s:
             d = "one of " + ", ".join(map(str, s["choices"]))
@@ -51,7 +119,7 @@ def describe() -> str:
     return "\n".join(lines)
 
 
-def validate(changes: dict[str, Any]) -> list[str]:
+def validate(changes: dict[str, Any], extra: bool = False, synthetic: bool = False) -> list[str]:
     if not isinstance(changes, dict):
         return ["changes must be a JSON object"]
     errs = []
@@ -60,6 +128,12 @@ def validate(changes: dict[str, Any]) -> list[str]:
     if len(changes) > MAX_CHANGES:
         errs.append(f"at most {MAX_CHANGES} keys per iteration (got {len(changes)})")
     for k, v in changes.items():
+        if k == "extra_data" and extra:
+            errs += validate_extra(v)
+            continue
+        if k == "synthetic" and synthetic:
+            errs += validate_synthetic(v)
+            continue
         s = SPACE.get(k)
         if s is None:
             errs.append(f"{k} is not an editable key")

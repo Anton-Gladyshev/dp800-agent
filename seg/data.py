@@ -1,6 +1,7 @@
 """Loading image/mask pairs, the split, preprocessing and the training crop sampler."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -132,7 +133,52 @@ def load_split(cfg: dict) -> dict[str, list[Sample]]:
         for label in (0, 1):
             if not any((s.mask == label).any() for s in out[part]):
                 raise ValueError(f"no class {label} pixels in {part}; check label_map and input.scale")
+    if cfg.get("extra_data"):
+        out["train_extra"] = load_extra(cfg)
+    if cfg.get("synthetic"):  # procedural DP micrographs, training only
+        from . import synth
+        pool = synth.generate(cfg["synthetic"], out["train"], Sample, float(cfg["input"]["scale"]))
+        out.setdefault("train_extra", []).append((pool, float(cfg["synthetic"]["fraction"])))
     return out
+
+
+def _area_weights(samples: list[Sample]) -> np.ndarray:
+    areas = np.array([s.image.size for s in samples], np.float64)
+    return areas / areas.sum()
+
+
+EXTERNAL_ROOT = "data/external"
+
+
+def _safe_rel(path: str, what: str) -> str:
+    p = str(path).replace("\\", "/").strip("/")
+    if not p or p.startswith(("/", "~")) or any(part in ("", ".", "..") for part in p.split("/")):
+        raise ValueError(f"extra_data {what} must be a simple relative path, got {path!r}")
+    return p
+
+
+def load_extra(cfg: dict) -> list[tuple[list[Sample], float]]:
+    """External open datasets used for TRAINING ONLY. Validation and test always stay DP800.
+
+    Each entry: {root: data/external/<resource folder>, images: rel dir, masks: rel dir,
+    label_map: {raw: 0|1|255}, fraction: share of training crops, scale: optional input scale}."""
+    pools = []
+    base = Path(os.environ.get("DP800_RESOURCE_DIR") or EXTERNAL_ROOT)
+    for i, e in enumerate(cfg.get("extra_data") or []):
+        root = _safe_rel(e["root"], "root")
+        if not root.startswith(EXTERNAL_ROOT + "/"):
+            raise ValueError(f"extra_data[{i}].root must be inside {EXTERNAL_ROOT}")
+        folder = base / root[len(EXTERNAL_ROOT) + 1:]
+        pairs = find_pairs(folder, _safe_rel(e["images"], "images"), _safe_rel(e["masks"], "masks"))
+        local = {**cfg, "input": {**cfg["input"], "scale": e.get("scale", cfg["input"]["scale"])},
+                 "data": {**cfg["data"], "label_map": {str(k): v for k, v in e["label_map"].items()}}}
+        samples = []
+        for name, ip, mp in pairs[:int(e.get("max_images", 2000))]:
+            samples.append(_load(f"x{i}:{name}", ip, mp, local, training=True))
+        if not samples:
+            raise ValueError(f"extra_data[{i}] has no usable image/mask pairs")
+        pools.append((samples, float(e["fraction"])))
+    return pools
 
 
 def load_test(cfg: dict) -> list[Sample]:
@@ -170,16 +216,30 @@ def dataset_stats(samples: list[Sample]) -> tuple[float, float]:
 
 
 class CropSampler:
-    """Infinite random crops with augmentation; yields (C,H,W) float32 and (H,W) int64."""
+    """Infinite random crops with augmentation; yields (C,H,W) float32 and (H,W) int64.
 
-    def __init__(self, samples: list[Sample], cfg: dict, stats, rng: np.random.Generator):
+    Optional extra pools [(samples, fraction), ...] are drawn with the given probability.
+    Without extra pools the random stream is identical to the original sampler."""
+
+    def __init__(self, samples: list[Sample], cfg: dict, stats, rng: np.random.Generator, extra=None):
         self.samples, self.cfg, self.stats, self.rng = samples, cfg, stats, rng
         self.crop = int(cfg["input"]["crop"])
-        areas = np.array([s.image.size for s in samples], np.float64)
-        self.p = areas / areas.sum()  # sample images proportional to area
+        self.p = _area_weights(samples)  # sample images proportional to area
+        self.extra = [(pool, float(f), _area_weights(pool)) for pool, f in (extra or []) if pool]
+        if sum(f for _, f, _ in self.extra) >= 1.0:
+            raise ValueError("extra data fractions must sum to less than 1")
+
+    def _pick(self):
+        if self.extra:
+            u, edge = self.rng.random(), 0.0
+            for pool, frac, p in self.extra:
+                edge += frac
+                if u < edge:
+                    return pool[self.rng.choice(len(pool), p=p)]
+        return self.samples[self.rng.choice(len(self.samples), p=self.p)]
 
     def one(self):
-        s = self.samples[self.rng.choice(len(self.samples), p=self.p)]
+        s = self._pick()
         img, msk = augment.random_crop(s.image, s.mask, self.crop, self.rng, self.cfg["aug"].get("scale_jitter", 0.0))
         img, msk = augment.apply(img, msk, self.cfg["aug"], self.rng)
         x = normalize(img, self.cfg["input"]["normalize"], self.stats)

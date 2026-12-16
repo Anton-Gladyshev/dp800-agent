@@ -1,5 +1,14 @@
 # Transfer notes
 
+## 2026-12-16 · External and synthetic training data (HPC login-node controller)
+
+Literature arms can now add data to TRAINING only. Validation and test stay DP800, and each switch is recorded as a `protocol_change` in the run ledger.
+
+- `allow_external_data` (needs `fetch_datasets`): open-license datasets that Valency links to are downloaded, unpacked and described on the worker. The agent may add one or two with the `extra_data` key (image folder, mask folder, label map, crop fraction).
+- Downloads now include GitHub release files and figshare collections on publisher subdomains. `mit-license` counts as open. `scripts/prepare_external.py` runs in the training container after each fetch. It rasterizes polygon annotation tables into 0/1 masks, converts colour masks to integer ids, and lists the mask values of every folder.
+- `allow_synthetic`: the agent may add procedural ferrite/martensite micrographs with exact masks through the `synthetic` key (`seg/synth.py`). These use a Voronoi grain structure with log-normal size variation, martensite placed at random, along boundaries and triple junctions, or in bands, and procedural or real-texture rendering. Each iteration's literature step adds one Valency query on simulating dual-phase microstructures, so the agent chooses the method and parameters from cited papers. `synthetic_reference` in the agent YAML gives measured DP800 statistics.
+- Without these keys the crop sampler and protocol are unchanged, so existing runs resume as before.
+
 ## 2026-12-15 · Valency-guided experiments and offline HPC execution
 
 This update includes the expanded Valency and DataCite search from `68cec62` and continuous runs and attribution from `96e06a7`. Start in a fresh run directory with the same code on the controller and worker. The settings and research history have changed.

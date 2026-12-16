@@ -32,11 +32,20 @@ def prepare(a, args, start):
             raise SystemExit("Agent comparison changed. Use the same budget, B0 and weight policy or a fresh run.")
         if not path.exists():
             write_json(path, shared)
-    return {**shared, "execution": "external" if args.runner or args.stage else "local",
+    meta = {**shared, "execution": "external" if args.runner or args.stage else "local",
             "remote_fetch": bool(a.get("fetch_runner")),
             **{k: a.get(k) for k in ("backend", "models", "literature", "resources",
                                      "fetch_resources", "fetch_datasets", "literature_tools", "fulltext",
                                      "fulltext_max_papers")}}
+    if a.get("allow_external_data"):  # absent in older runs, so their protocol stays unchanged
+        if not (a["literature"] and a.get("resources") and a.get("fetch_datasets")):
+            raise ValueError("allow_external_data needs Valency resources and fetch_datasets")
+        meta["allow_external_data"] = True
+    if a.get("allow_synthetic"):
+        if not a["literature"]:
+            raise ValueError("allow_synthetic is for literature arms: the generator must follow retrieved papers")
+        meta["allow_synthetic"] = True
+    return meta
 
 
 def weight_options(cfg, a, found):
@@ -69,8 +78,46 @@ def action_space(description, a, options):
     return "\n".join(lines)
 
 
-def candidate(cfg, changes, ids, a, options):
+def resolve_extra(entries, ids, datasets):
+    """Bind agent-named external datasets to worker folders. Only fetched open datasets with listed folders."""
+    out = []
+    for i, e in enumerate(entries):
+        r = datasets.get(e["resource"])
+        if r is None:
+            raise ValueError(f"extra_data[{i}].resource {e['resource']} is not a fetched open dataset with an inventory")
+        if e["resource"] not in ids:
+            raise ValueError(f"extra_data uses {e['resource']}; cite it in evidence_ids")
+        dirs = {row["dir"] for row in r.get("inventory", [])}
+        for k in ("images", "masks"):
+            if e[k] not in dirs:
+                raise ValueError(f"extra_data[{i}].{k} {e[k]!r} is not an image folder of {e['resource']}")
+        if e["images"] == e["masks"]:
+            raise ValueError(f"extra_data[{i}] images and masks must be different folders")
+        out.append({"resource": e["resource"], "root": r["path"], "images": e["images"], "masks": e["masks"],
+                    "label_map": {str(k): v for k, v in e["label_map"].items()}, "fraction": float(e["fraction"]),
+                    **({"scale": e["scale"]} if "scale" in e else {}), "url": r.get("url"), "license": r.get("license")})
+    return out
+
+
+def candidate(cfg, changes, ids, a, options, datasets=None):
+    changes = dict(changes)
+    extra = changes.pop("extra_data", None)
+    synthetic = changes.pop("synthetic", "absent")
     trial = C.with_changes(cfg, changes)
+    if synthetic != "absent":
+        if not a.get("allow_synthetic"):
+            raise ValueError("synthetic training data is not allowed in this run")
+        if synthetic:
+            trial["synthetic"] = synthetic
+        else:
+            trial.pop("synthetic", None)
+    if extra is not None:
+        if not a.get("allow_external_data"):
+            raise ValueError("external training data is not allowed in this run")
+        trial["extra_data"] = resolve_extra(extra, ids, datasets or {})
+    total = sum(e["fraction"] for e in trial.get("extra_data") or []) + (trial.get("synthetic") or {}).get("fraction", 0)
+    if total > 0.6:
+        raise ValueError("external plus synthetic fractions must sum to at most 0.6")
     m = trial["model"]
     if "model.encoder_weights" in changes and not a.get("allow_pretrained_changes"):
         raise ValueError("pretrained weights are fixed in this run")

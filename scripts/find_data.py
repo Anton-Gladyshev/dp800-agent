@@ -24,6 +24,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import tempfile
 import time
 import urllib.parse
@@ -46,7 +47,7 @@ QUERIES = [
 # Exact supported identifiers, including Figshare's spaced CC names.
 # Prefix matching would mistakenly accept CC-BY-NC, CC-BY-ND and custom terms.
 OPEN = re.compile(
-    r"^(?:cc[- ]?by(?:[- ](?:1\.0|2\.0|2\.5|3\.0|4\.0))?|cc(?:0|-zero)(?:[- ]1\.0)?|mit|"
+    r"^(?:cc[- ]?by(?:[- ](?:1\.0|2\.0|2\.5|3\.0|4\.0))?|cc(?:0|-zero)(?:[- ]1\.0)?|mit(?:-license)?|"
     r"bsd(?:-[23]-clause)?|apache(?:-2\.0)?|l?gpl(?:-(?:2\.0|2\.1|3\.0)(?:-only|-or-later)?)?|"
     r"mpl-2\.0|odc-by-1\.0|unlicense|isc)\Z", re.I)
 UA = {"User-Agent": "dp800-agent-find-data/1.0"}
@@ -233,6 +234,27 @@ def _figshare(article_id):
     return files, lic, art.get("title")
 
 
+RELEASE_FILE = re.compile(r"https://github\.com/(?:user-attachments/files/\d+|[\w-]+/[\w.-]+/releases/download/[^/\s)]+)/"
+                          r"([\w.-]+\.(?:zip|tar|tgz|tar\.gz|png|tif|tiff|jpg|jpeg|csv|json|md))")
+
+
+def _github_release_files(owner, repo):
+    """Dataset files that a repository publishes in its releases (assets or attachment links in the notes)."""
+    files, seen = [], set()
+    releases = _json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=5")
+    for rel in (releases if isinstance(releases, list) else [])[:5]:
+        if not isinstance(rel, dict):
+            continue
+        links = [(a.get("browser_download_url"), a.get("size")) for a in rel.get("assets", [])]
+        links += [(m.group(0), None) for m in RELEASE_FILE.finditer(rel.get("body") or "")]
+        for link, size in links:
+            m = RELEASE_FILE.fullmatch(link or "")
+            if m and m.group(1).lower() not in seen and m.group(1).lower() not in ("source.json", "repo.zip"):
+                seen.add(m.group(1).lower())
+                files.append({"key": m.group(1), "url": link, "size": size})
+    return files[:20]
+
+
 def _canonical(url: str) -> str:
     gh = re.match(r"https?://(?:www\.)?github\.com/([\w-]+)/([\w.-]+)(?:/|$)", url, re.I)
     if gh:
@@ -257,7 +279,8 @@ def resolve(url: str) -> dict:
         if info:
             out.update(license=(info.get("license") or {}).get("spdx_id"), size_bytes=info.get("size", 0) * 1024,
                        description=info.get("description"), fetch=f"https://github.com/{owner}/{repo}/archive/"
-                       f"refs/heads/{info.get('default_branch', 'main')}.zip")
+                       f"refs/heads/{info.get('default_branch', 'main')}.zip",
+                       files=_github_release_files(owner, repo))
         if url == MICRONET_REPO:
             # The repository points to its encoder weights on S3. Fetch the ones our encoders can use.
             from seg.weights import MICRONET_ENCODERS, MICRONET_KINDS, microscopynet_url, weight_filename
@@ -274,7 +297,7 @@ def resolve(url: str) -> dict:
             lic = rec.get("metadata", {}).get("license")
             out.update(license=lic.get("id") if isinstance(lic, dict) else lic, files=files,
                        size_bytes=sum(f["size"] for f in files), title=rec.get("metadata", {}).get("title"))
-    elif re.match(r"https?://(?:www\.)?figshare\.com/.*?/(\d{5,})", url):
+    elif re.match(r"https?://(?:[\w-]+\.)?figshare\.com/.*?/(\d{5,})", url):
         fid = re.search(r"figshare\.com/.*?/(\d{5,})", url).group(1)
         if "/collections/" in url:
             collection = _json(f"https://api.figshare.com/v2/collections/{fid}") or {}
@@ -364,6 +387,11 @@ def _targets(s: dict, dest: Path, folder: Path) -> list:
                 and str(s.get("fetch")).startswith(s["url"] + "/archive/")):
             raise ValueError("invalid GitHub archive URL")
         targets.append(({"key": "repo.zip", "url": s["fetch"]}, folder / "repo.zip"))
+        if not s.get("weights"):  # datasets often live in release files rather than the repository
+            for item in s.get("files", []):
+                if not RELEASE_FILE.fullmatch(item.get("url", "")) or RELEASE_FILE.fullmatch(item["url"]).group(1) != item["key"]:
+                    raise ValueError("unexpected GitHub release file")
+                targets.append((item, folder / item["key"]))
     else:
         hosts = {"zenodo": {"zenodo.org"}, "figshare": {"figshare.com", "ndownloader.figshare.com"}}
         for item in s["files"]:
@@ -416,7 +444,7 @@ def _cached(marker, targets, source_url):
 class _Transfer:
     """A transfer limit shared by every file, including failed attempts and weights."""
     def __init__(self, max_bytes):
-        self.remaining = max_bytes
+        self.remaining = self.max_bytes = max_bytes
 
     def stream(self, item, path):
         if self.remaining <= 0 or int(item.get("size") or 0) > self.remaining:
@@ -481,7 +509,76 @@ def _fetch_source(s: dict, entry: dict, dest: Path, budget: _Transfer):
                     size_bytes=sum(f["size_bytes"] for f in artifacts))
     if status == "downloaded":
         atomic_json(marker, {**entry, **verified, "source": s})
+    if not weights:  # a dataset: unpack archives and list image folders for training-only use
+        _extract(folder, 4 * max(budget.max_bytes, 1))
+        verified["inventory"] = inventory(folder)
     entry.update(verified)
+
+
+IMAGE_EXT = (".png", ".tif", ".tiff", ".jpg", ".jpeg", ".bmp")
+EXTRACT_DIR = "x"
+
+
+def _extract(folder: Path, max_bytes: int) -> None:
+    """Unpack zip/tar archives of a fetched dataset once into folder/x/<archive>/. Unsafe members are skipped."""
+    import tarfile
+    import zipfile
+    for archive in sorted(p for p in folder.iterdir() if p.is_file()):
+        name = archive.name.lower()
+        out = folder / EXTRACT_DIR / re.sub(r"[^A-Za-z0-9_.-]", "_", archive.name)
+        if (out / ".done").exists():
+            continue
+        try:
+            if name.endswith(".zip") and zipfile.is_zipfile(archive):
+                with zipfile.ZipFile(archive) as z:
+                    members = [m for m in z.infolist() if not m.is_dir()]
+                    total = 0
+                    for m in members:
+                        parts = m.filename.replace("\\", "/").split("/")
+                        if m.filename.startswith("/") or ".." in parts or (m.external_attr >> 16) & 0o170000 == 0o120000:
+                            continue
+                        total += m.file_size
+                        if total > max_bytes:
+                            raise ValueError("archive larger than the extraction budget")
+                        target = out.joinpath(*[p for p in parts if p])
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with z.open(m) as src, open(target, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+            elif re.search(r"\.(tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$", name) and tarfile.is_tarfile(archive):
+                with tarfile.open(archive) as t:
+                    total = 0
+                    for m in t.getmembers():
+                        parts = m.name.split("/")
+                        if not m.isfile() or m.name.startswith("/") or ".." in parts:
+                            continue
+                        total += m.size
+                        if total > max_bytes:
+                            raise ValueError("archive larger than the extraction budget")
+                        target = out.joinpath(*[p for p in parts if p])
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with t.extractfile(m) as src, open(target, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+            else:
+                continue
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile, tarfile.TarError):
+            continue
+        out.mkdir(parents=True, exist_ok=True)
+        (out / ".done").write_text("ok")
+
+
+def inventory(folder: Path, limit: int = 60) -> list[dict]:
+    """Directories that contain images, so an agent can name image and mask folders for training."""
+    rows = []
+    for d, _, files in sorted(os.walk(folder)):
+        imgs = sorted(f for f in files if f.lower().endswith(IMAGE_EXT))
+        if not imgs:
+            continue
+        rel = Path(d).relative_to(folder).as_posix()
+        rows.append({"dir": rel, "n_images": len(imgs),
+                     "ext": sorted({Path(f).suffix.lower() for f in imgs}), "examples": imgs[:3]})
+        if len(rows) >= limit:
+            break
+    return rows
 
 
 def download(rows: list[dict], dest: Path, max_bytes: int) -> list[dict]:

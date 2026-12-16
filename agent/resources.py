@@ -60,7 +60,8 @@ def _record_result(resource: dict, result: dict):
             return
         hashes[w["key"]] = digest
         weights.append({**w, **item})
-    resource.update(fetched=True, path=result["dest"], artifacts=artifacts, weight_sha256=hashes)
+    resource.update(fetched=True, path=result["dest"], artifacts=artifacts, weight_sha256=hashes,
+                    inventory=result.get("inventory") or [])
     if weights:
         resource["weights"] = weights
 

@@ -1,0 +1,51 @@
+"""Synthetic DP micrographs: exact masks, requested martensite fraction, deterministic, training only."""
+import unittest
+
+import numpy as np
+
+from agent import protocol, schema
+from seg import data, synth
+
+
+def _real(n=3, size=200):
+    rng = np.random.default_rng(1)
+    out = []
+    for i in range(n):
+        m = (rng.random((size, size)) > 0.7).astype(np.uint8)
+        img = np.where(m == 1, 200, 70).astype(np.uint8)
+        out.append(data.Sample(f"r{i}", img, m))
+    return out
+
+
+class SynthTests(unittest.TestCase):
+    def test_generate(self):
+        p = {"fraction": 0.2, "n_images": 3, "size": 256, "martensite_fraction": [0.2, 0.2],
+             "grain_size_px": 40, "island_size_px": 8}
+        for placement in synth.PLACEMENTS:
+            for texture in synth.TEXTURES:
+                s = synth.generate(dict(p, placement=placement, texture=texture), _real(), data.Sample, 0.5)
+                self.assertEqual(len(s), 3)
+                self.assertEqual(s[0].image.shape, (128, 128))
+                self.assertEqual(sorted(np.unique(s[0].mask)), [0, 1])
+                self.assertAlmostEqual(float(s[0].mask.mean()), 0.2, delta=0.03)
+        a = synth.generate(p, _real(), data.Sample, 0.5)
+        b = synth.generate(p, _real(), data.Sample, 0.5)
+        self.assertTrue(np.array_equal(a[1].image, b[1].image))
+
+    def test_schema_and_candidate(self):
+        ok = {"fraction": 0.2, "placement": "boundary", "martensite_fraction": [0.15, 0.3]}
+        self.assertEqual(schema.validate({"synthetic": ok}, synthetic=True), [])
+        self.assertTrue(schema.validate({"synthetic": ok}))
+        self.assertTrue(schema.validate({"synthetic": dict(ok, fraction=0.8)}, synthetic=True))
+        self.assertTrue(schema.validate({"synthetic": dict(ok, gan=True)}, synthetic=True))
+        cfg = {"model": {"arch": "Unet", "encoder": "resnet34", "encoder_weights": "none"}}
+        a = {"allow_synthetic": True, "allow_pretrained_changes": True}
+        t = protocol.candidate(cfg, {"synthetic": ok}, ["E1"], a, {})
+        self.assertEqual(t["synthetic"], ok)
+        self.assertNotIn("synthetic", protocol.candidate(t, {"synthetic": None}, ["E1"], a, {}))
+        with self.assertRaises(ValueError):
+            protocol.candidate(cfg, {"synthetic": ok}, ["E1"], {"allow_pretrained_changes": True}, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

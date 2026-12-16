@@ -21,13 +21,14 @@ from .model import build_loss, build_model
 
 
 class _Stream(torch.utils.data.IterableDataset):
-    def __init__(self, samples, cfg, stats, seed, batch):
+    def __init__(self, samples, cfg, stats, seed, batch, extra=None):
         self.samples, self.cfg, self.stats, self.seed, self.batch = samples, cfg, stats, seed, batch
+        self.extra = extra
 
     def __iter__(self):
         wi = torch.utils.data.get_worker_info()
         rng = np.random.default_rng([self.seed, wi.id if wi else 0])
-        s = CropSampler(self.samples, self.cfg, self.stats, rng)
+        s = CropSampler(self.samples, self.cfg, self.stats, rng, self.extra)
         while True:
             x, y = s.batch(self.batch)
             yield torch.from_numpy(x), torch.from_numpy(y)
@@ -69,7 +70,7 @@ def train_one_seed(cfg: dict, seed: int, data: dict, device: str, log=print):
     sched = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda(cfg["optim"]["scheduler"], b["steps"]))
     nw = int(b.get("num_workers", 0))
     per = max(1, b["batch_size"] // max(nw, 1)) if nw else b["batch_size"]
-    dl = torch.utils.data.DataLoader(_Stream(data["train"], cfg, stats, seed, per), batch_size=None,
+    dl = torch.utils.data.DataLoader(_Stream(data["train"], cfg, stats, seed, per, data.get("train_extra")), batch_size=None,
                                      num_workers=nw, persistent_workers=nw > 0, prefetch_factor=4 if nw else None)
     use_amp = device.startswith("cuda")
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)

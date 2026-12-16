@@ -99,8 +99,44 @@ augmentation, post-processing). Return up to 8 distinct papers with unique card 
 "basis": ..., "method": ..., "limitation": ...}}]}}"""
 
 
+SYNTH_QUERY = ("synthetic generation of dual-phase ferrite martensite steel microstructure images for training "
+               "segmentation (Voronoi Laguerre tessellation, martensite placement, texture, GAN, sim-to-real)")
+
+
+def _synthetic(reference: dict) -> str:
+    return f"""
+Synthetic training data: the synthetic key adds procedurally generated ferrite/martensite micrographs with exact
+masks to TRAINING only. Decide whether and how to use it from the evidence cards (one literature query each
+iteration asks how to simulate dual-phase microstructures). Ground the method and every parameter in a cited
+card where possible (tessellation and grain size, martensite fraction and island size, placement along grain
+boundaries / triple junctions or in bands, procedural vs real-texture rendering). Measured DP800 training-set
+reference (native pixels): {json.dumps(reference)}. Start with a modest fraction; synthetic images that do
+not look like the real micrographs can lower validation scores. Set synthetic to null to remove it.
+"""
+
+
+def _datasets(datasets: dict) -> str:
+    if not datasets:
+        return "No open external dataset with image folders is on the worker yet.\n"
+    rows = [{"id": k, "title": r.get("resource_title") or r.get("title"), "license": r.get("license"),
+             "folders": r.get("inventory", [])[:30]} for k, r in sorted(datasets.items())]
+    return f"""
+Open-license external datasets already downloaded on the worker (training only, never validation or test):
+{json.dumps(rows, indent=1)}
+You may add one or two of them to TRAINING with the extra_data key: pick an image folder and its mask folder,
+and map the raw mask values to 0 ferrite, 1 martensite, 255 ignore (every value listed must be mapped; map
+phases that are neither ferrite nor martensite to 255). Each folder shows its kind and, for label masks, the
+values present. Folders under derived/ are ready-made pairs (derived/<name>/images with derived/<name>/masks):
+polygon annotations rasterised to 1 = annotated object, 0 = not annotated, or colour masks converted to ids
+(see derived.mask_values). If annotators only marked some objects, map 0 to 255 rather than to a phase. Use only datasets whose images resemble etched
+ferrite-martensite steel SEM micrographs, set scale so the phase size matches DP800, keep fraction modest,
+and cite the dataset R ID in evidence_ids. Wrong folders or unmapped mask values make the trial fail.
+"""
+
+
 def propose(cfg_part: dict, best: dict, history: list[dict], cards: list[dict], space: str,
-            max_changes: int, use_literature: bool, hypotheses=None, resources=None) -> str:
+            max_changes: int, use_literature: bool, hypotheses=None, resources=None, datasets=None,
+            synthetic=None) -> str:
     ev = json.dumps(cards, indent=1) if cards else "(no literature in this arm)"
     res = ""
     if resources is not None:
@@ -110,8 +146,8 @@ def propose(cfg_part: dict, best: dict, history: list[dict], cards: list[dict], 
 Resources linked to Valency papers (discovery does not grant training access):
 {json.dumps(listed, indent=1) if listed else "(none found yet)"}
 Use only encoder/weight pairs explicitly allowed below. If a pair requires an R ID, include it alongside
-a paper ID. External datasets are for provenance only and cannot be added to training.
-"""
+a paper ID. """ + (_datasets(datasets) if datasets is not None else
+                   "External datasets are for provenance only and cannot be added to training.\n")
     rule = ("Cite at least one relevant card ID from this iteration. Do not invent IDs. If none applies, return no changes."
             if use_literature else "There is no literature access in this arm. Use your own knowledge and return evidence_ids as [].")
     return f"""{TASK}
@@ -133,7 +169,7 @@ Evidence cards from the literature:
 Some cards carry "full_text": values the authors state in the paper body, each with its page and a verified
 verbatim quote. Prefer these concrete values over guesses when they fit the diagnosis and the editable keys,
 and name the value and page in your hypothesis.
-{res}
+{res}{_synthetic(synthetic) if synthetic is not None else ""}
 Editable keys (anything else is fixed):
 {space}
 
