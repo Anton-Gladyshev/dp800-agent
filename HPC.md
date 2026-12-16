@@ -1,6 +1,6 @@
 # Agent: Become HUMAN · HPC guide
 
-Use this guide if the machine running Claude Code can submit jobs to a separate cluster. A server with a direct GPU allocation can instead use [README.md](README.md). Nothing in the package starts automatically.
+Use this guide to submit jobs from a workstation to a separate cluster. Start with the [Slurm quick start](README.md#quick-start-on-slurm) for the shortest path from setup to a Valency report.
 
 | Location | Responsibilities |
 |---|---|
@@ -11,9 +11,9 @@ The controller sends a small JSON training request and receives a summary. The w
 
 ## 1. Prepare both machines
 
-Unzip into a **fresh** directory on each machine. Run commands from the extracted `dp800_agent` folder. Use Python 3.10–3.12. On the workstation install `python -m pip install -r requirements-controller.txt`. Add Matplotlib there only if you want to generate reports locally. The architecture comparison itself requires no LLM or plugin.
+Clone or extract the same release on each machine. Run commands from the repository root with Python 3.10–3.12. On the workstation install `python -m pip install -r requirements-controller.txt`. Add Matplotlib there only if you want to generate plots locally. The architecture comparison itself requires no LLM or plugin.
 
-On the HPC, follow the server installation and data preparation in [README.md](README.md). Use a project or scratch location visible from login and compute nodes. Follow local rules for installing packages and allocating compute. Preserve the environment with `python -m pip freeze > environment.txt` inside the training environment.
+On the HPC, [install the worker dependencies and prepare the split](README.md#1-prepare-the-split). Use a project or scratch location visible from login and compute nodes. Follow local rules for installing packages and allocating compute. Preserve the environment with `python -m pip freeze > environment.txt` inside the training environment.
 
 The default B0 trains from random initialization. To include pretrained encoders, complete the offline weight check in step 2 **before B0**. Then copy the finalized `configs/b0.yaml` and `data/split.json` from the HPC to the controller at the same relative paths. Use the worker's data root and keep both copies of the manifest identical. Raw images and model weights stay on the worker.
 
@@ -51,7 +51,7 @@ Keep the same inventory for every comparison arm. Use a fresh run directory if t
 
 ## 3. Submit from the controller
 
-The first command launches the matched architecture experiment. It runs B0 once and two B1 variants. The controller waits for one batch at a time. Leave the session running. The three agent commands are optional and use Claude credits. Complete the Valency setup in the README first. These examples allow worker-side weight caching over SSH. Omit both `--fetch-runner` options for a metadata-only search, including when you use a shared tree without SSH.
+The first command launches the matched architecture experiment. It runs B0 once and two B1 variants. The controller waits for one batch at a time. Leave the session running. The three agent commands are optional and use Claude credits. [Connect Valency MCP](README.md#2-connect-valency-mcp) on the workstation before running B2 or B3. These examples allow worker-side weight caching over SSH. Omit both `--fetch-runner` options for a metadata-only resource search, including when you use a shared tree without SSH.
 
 ```bash
 python -m scripts.compare_architectures --runner hpc/slurm_runner.sh
@@ -95,7 +95,7 @@ python -m scripts.worker runs/B0/baseline/request.json
 
 Copy the resulting `summary.json` back beside the request on the controller. Repeat the original controller command with `--stage --resume`. Continue until all requests have been collected. The architecture comparison stages both B1 requests after B0. The agent stores a pending proposal before dispatch, so collecting its results does not repeat the proposal call.
 
-When ready for final evaluation, transfer `runs/ledger.jsonl` and each agent's `runs/<arm>/state.json` once to the cluster without overwriting existing test records. Use the final evaluation and report commands in the README inside an allocation.
+When ready for final evaluation, transfer `runs/ledger.jsonl` and each agent's `runs/<arm>/state.json` once to the cluster without overwriting existing test records. Run the [final evaluation and report commands](docs/workflow.md#freeze-decisions-and-evaluate-once) inside a GPU allocation.
 
 ## Windows controller with a jump host and Apptainer workers
 
@@ -139,7 +139,7 @@ If you export these variables from Git Bash instead of PowerShell, also set `MSY
 
 ## Model backend
 
-The controller can use Claude (default) or the HU llm3 server, which is free but only reachable from the HU network or VPN. The controller machine, not the cluster, needs that access, because Claude Code runs on the controller. See "Self-hosted model server (HU llm3)" in the README and `configs/agent_b2_llm3.yaml`.
+The controller uses Claude by default. To use the [self-hosted HU llm3 server](docs/workflow.md#self-hosted-model-server-hu-llm3), connect the workstation to the HU network or VPN and review [`configs/agent_b2_llm3.yaml`](configs/agent_b2_llm3.yaml).
 
 ## Recovery
 
