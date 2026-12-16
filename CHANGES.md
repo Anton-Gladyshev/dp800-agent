@@ -1,5 +1,11 @@
 # Agent: Become HUMAN · Transfer notes
 
+## 2026-12-16 · Lines merged: fully open runs from the line 1 recipe
+
+- Line 1 is merged into line 2. The Claude line 1 runs (runs5, runs5c) are stopped, and their best recipe is `configs/line1_best.yaml`.
+- New fully open configs start from that recipe and use everything the workflow offers, with provenance and open questions enforced: `configs/agent_synth_all.yaml` (Claude, $150 cap) and `configs/agent_all_llm3.yaml` (free llm3, continuous, reads figures itself). The free llm3 line 1 runs (runs4, runs4c) keep running.
+- The data-only line 2 on the line 1 recipe (`configs/agent_synth_l1.yaml`, runs_synth_l1) ran 3 rounds against a baseline of 0.8772: 0.8770, 0.8768 and 0.8766. Synthetic data alone did not raise mIoU, though fraction MAE fell from 1.35 to 1.25 pp in round 2.
+
 ## 2026-12-16 · Every decision traceable to Valency
 
 The project's aim is to show how literature found through the Valency MCP drives the agent's decisions. That is now built into the workflow:

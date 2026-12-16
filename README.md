@@ -99,6 +99,14 @@ Use those last three commands as written only if the controller also has a train
 
 The agent sends configuration, validation diagnostics including sample IDs, and research queries to the configured services. Use approved, non-sensitive IDs. It does not send SEM images. B2/B3 stop if evidence cannot be verified. Cards and tool-result hashes establish retrieval, while the scientific interpretation still needs review. See `runs/<arm>/evidence.jsonl`, `history.jsonl` and the controller ledger.
 
+### Current setup: one open line, grounded in Valency (2026-12-16)
+
+The two lines are now merged. Line 1's best recipe (`configs/line1_best.yaml`, runs5 B2 it26: MicroNet encoder weights, CE+Lovasz, flip/rotate TTA, dataset normalisation, lr 6e-4) is the starting point. From there the agent may change anything the workflow offers: the recipe and architecture, open external datasets, newly discovered weights, full-text values, and synthetic data from Valency route finding with figure reading. Every change still has to be grounded in Valency. Each changed parameter names its source (a Valency card ID, `dp800_stats` or `assumption`), at least one must be a card, and values that could only be assumed go back to Valency as open questions. `python -m scripts.valency_trace --runs <runs>` shows which papers drove which decision.
+
+- `configs/agent_synth_all.yaml`: Claude (Opus, Sonnet for full text and figures), $150 cap.
+- `configs/agent_all_llm3.yaml`: the same with the free HU llm3 model, which also reads the figures. It runs continuously.
+- `configs/agent_synth_l1.yaml`: the earlier data-only line 2 on the line 1 recipe (synthetic data only), kept for reference.
+
 ## How Valency guides an experiment
 
 1. The agent diagnoses validation errors using the current model, measured changes, earlier hypotheses and cited papers from its own history. It can revisit a failed hypothesis or investigate a new error pattern.

@@ -1,0 +1,38 @@
+# All-in run (Meng 2026-12-16): the free HU llm3 model uses everything the workflow offers, all grounded in Valency:
+# recipe and architecture changes from papers, open external datasets, newly discovered weights, full-text values,
+# Valency route finding for synthetic data, and figure reading (llm3 reads the images). Starts from line 1's best
+# recipe. Every changed parameter names its source (Valency card, dp800_stats or assumption); unanswered values
+# go back to Valency as open questions. Runs continuously: stop with runs_all_llm3/B2/STOP.
+arm: B2
+base_config: configs/line1_best.yaml
+runs: runs_all_llm3
+iterations: 1000
+literature: true
+models: {diagnose: llm3, literature: llm3, fulltext: llm3, propose: llm3}
+backend: claude_cli
+cli: claude
+literature_tools: [mcp__plugin_valency_valency]
+literature_max_turns: 40
+literature_max_queries: 2
+max_budget_usd_per_call: 3.0
+max_total_usd: 60            # free endpoint: no spend is recorded
+allow_pretrained_changes: true
+weight_policy: discovery
+resources: true
+fetch_resources: true
+fetch_datasets: true
+allow_external_data: true
+resource_dir: data/external
+resource_max_gb: 8
+fetch_runner: null           # pass --fetch-runner
+fulltext: true
+fulltext_max_papers: 3
+fulltext_cache: literature_cache/paper_cards
+allow_synthetic: true
+synth_route_every: 3
+synthetic_reference: {martensite_fraction_mean: 0.285, martensite_fraction_p10_p90: [0.175, 0.409], island_size_px_median: 25.5}
+figure_extract: true
+figure_model: llm3
+figure_max_papers: 3
+model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
+cli_timeout_s: 2400
