@@ -87,7 +87,7 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     if not isinstance(hyps, list) or not isinstance(queries, list) or not queries:
         raise SystemExit("Invalid diagnosis. No training started.")
     cards = []
-    if lit:
+    if lit and not a.get("data_only"):
         # Slower self-hosted models may need fewer queries per call to finish within the turn limit.
         lit_queries = queries[: int(a["literature_max_queries"])] if a.get("literature_max_queries") else queries
         r = call(llm, a, it, "literature", prompts.literature(lit_queries, hyps), prompts.LIT_SCHEMA)
@@ -121,7 +121,9 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     datasets = {r["id"]: r for r in (found or []) if r.get("fetched") and r.get("open")
                 and not r.get("weights") and r.get("inventory")} if allow_extra else {}
     allow_synth = bool(a.get("allow_synthetic"))
-    space = research.action_space(schema.describe(extra=allow_extra, synthetic=allow_synth), a, options)
+    data_only = bool(a.get("data_only"))
+    space = research.action_space(schema.describe(extra=allow_extra, synthetic=allow_synth, data_only=data_only),
+                                  a, options)
     prompt = prompts.propose(part, best, history, cards, space, schema.MAX_CHANGES, lit, hypotheses=hyps,
                              resources=found, datasets=datasets if allow_extra else None,
                              synthetic=a.get("synthetic_reference", {}) if allow_synth else None)
@@ -129,7 +131,8 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     for step in ("propose", "propose_fix"):
         p = call(llm, a, it, step, prompt, prompts.PROPOSE_SCHEMA).data
         changes, ids = p.get("changes"), p.get("evidence_ids")
-        errors = schema.validate(changes, extra=allow_extra, synthetic=allow_synth) + citation_errors(ids, citable, lit)
+        errors = (schema.validate(changes, extra=allow_extra, synthetic=allow_synth, data_only=data_only)
+                  + citation_errors(ids, citable, lit))
         if lit and not errors and not set(ids) & {c["id"] for c in cards}:
             errors.append("cite at least one literature card as well")
         if (not errors and isinstance(changes, dict) and changes.get("synthetic")

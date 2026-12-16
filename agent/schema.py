@@ -102,11 +102,14 @@ def validate_extra(v) -> list[str]:
     return errs
 
 
-def describe(extra: bool = False, synthetic: bool = False) -> str:
+DATA_KEYS = ("extra_data", "synthetic")
+
+
+def describe(extra: bool = False, synthetic: bool = False, data_only: bool = False) -> str:
     lines = [f"- extra_data: {EXTRA_NOTE}"] if extra else []
     if synthetic:
         lines.append(f"- synthetic: {SYNTH_NOTE}")
-    for k, s in SPACE.items():
+    for k, s in ({} if data_only else SPACE).items():
         if "choices" in s:
             d = "one of " + ", ".join(map(str, s["choices"]))
         elif s.get("type") == "bool":
@@ -119,7 +122,8 @@ def describe(extra: bool = False, synthetic: bool = False) -> str:
     return "\n".join(lines)
 
 
-def validate(changes: dict[str, Any], extra: bool = False, synthetic: bool = False) -> list[str]:
+def validate(changes: dict[str, Any], extra: bool = False, synthetic: bool = False,
+             data_only: bool = False) -> list[str]:
     if not isinstance(changes, dict):
         return ["changes must be a JSON object"]
     errs = []
@@ -128,6 +132,9 @@ def validate(changes: dict[str, Any], extra: bool = False, synthetic: bool = Fal
     if len(changes) > MAX_CHANGES:
         errs.append(f"at most {MAX_CHANGES} keys per iteration (got {len(changes)})")
     for k, v in changes.items():
+        if data_only and k not in DATA_KEYS:
+            errs.append(f"{k} is fixed: this run changes only the training data")
+            continue
         if k == "extra_data" and extra:
             errs += validate_extra(v)
             continue

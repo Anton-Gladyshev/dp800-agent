@@ -45,6 +45,10 @@ def prepare(a, args, start):
         if not a["literature"]:
             raise ValueError("allow_synthetic is for literature arms: the generator must follow retrieved papers")
         meta["allow_synthetic"] = True
+    if a.get("data_only"):  # line 2: the B0 training recipe stays fixed, only the training data changes
+        if not (a.get("allow_synthetic") or a.get("allow_external_data")) or a.get("allow_pretrained_changes"):
+            raise ValueError("data_only needs allow_synthetic or allow_external_data and fixed pretrained weights")
+        meta["data_only"] = True
     return meta
 
 

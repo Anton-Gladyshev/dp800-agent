@@ -157,6 +157,18 @@ def _safe_rel(path: str, what: str) -> str:
     return p
 
 
+def _matching_pairs(idir: Path, mdir: Path) -> list[tuple[str, Path, Path]]:
+    """External datasets often split images over several folders: keep the stems present in both."""
+    if not idir.is_dir() or not mdir.is_dir():
+        raise FileNotFoundError(f"missing {idir} or {mdir}")
+    msks = _index(mdir)
+    imgs = _index(idir, msks)
+    common = sorted(set(imgs) & set(msks))
+    if not common:
+        raise RuntimeError(f"no matching image/mask stems in {idir} and {mdir}")
+    return [(s, imgs[s], msks[s]) for s in common]
+
+
 def load_extra(cfg: dict) -> list[tuple[list[Sample], float]]:
     """External open datasets used for TRAINING ONLY. Validation and test always stay DP800.
 
@@ -169,7 +181,7 @@ def load_extra(cfg: dict) -> list[tuple[list[Sample], float]]:
         if not root.startswith(EXTERNAL_ROOT + "/"):
             raise ValueError(f"extra_data[{i}].root must be inside {EXTERNAL_ROOT}")
         folder = base / root[len(EXTERNAL_ROOT) + 1:]
-        pairs = find_pairs(folder, _safe_rel(e["images"], "images"), _safe_rel(e["masks"], "masks"))
+        pairs = _matching_pairs(folder / _safe_rel(e["images"], "images"), folder / _safe_rel(e["masks"], "masks"))
         local = {**cfg, "input": {**cfg["input"], "scale": e.get("scale", cfg["input"]["scale"])},
                  "data": {**cfg["data"], "label_map": {str(k): v for k, v in e["label_map"].items()}}}
         samples = []

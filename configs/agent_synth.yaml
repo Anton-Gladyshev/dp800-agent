@@ -1,0 +1,27 @@
+# Line 2: Valency-guided synthetic training data. The B0 training recipe stays fixed; only the data changes.
+# Every synth_route_every iterations the literature model searches Valency for the published method that best
+# simulates dual-phase ferrite/martensite micrographs (synthesis-route cards S1, S2, ...). The agent then sets
+# the `synthetic` key (seg/synth.py) and must cite an S card. Line 1 (agent_b2.yaml) changes the recipe instead.
+arm: B2
+base_config: configs/b0.yaml
+runs: runs_synth
+iterations: 100  # continuous: stop with runs_synth/B2/STOP or the USD cap
+literature: true
+models: {diagnose: opus, literature: opus, fulltext: sonnet, propose: opus}
+backend: claude_cli
+cli: claude
+literature_tools: [mcp__plugin_valency_valency]
+literature_max_turns: 20
+max_budget_usd_per_call: 3.0
+max_total_usd: 30
+allow_pretrained_changes: false  # training recipe fixed
+weight_policy: fixed
+resources: false
+fetch_resources: false
+fetch_datasets: false
+fulltext: false
+data_only: true
+allow_synthetic: true
+synth_route_every: 3
+# Measured on the DP800 training split (native pixels). Recompute with seg.synth.train_statistics for new data.
+synthetic_reference: {martensite_fraction_mean: 0.285, martensite_fraction_p10_p90: [0.175, 0.409], island_size_px_median: 25.5}

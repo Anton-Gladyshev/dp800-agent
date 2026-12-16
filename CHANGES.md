@@ -2,11 +2,16 @@
 
 ## 2026-12-16 · External and synthetic training data (HPC login-node controller)
 
+Two separate lines now run side by side and may be merged later:
+
+- **Line 1, agent loop** (`configs/agent_b2.yaml`, B2-noLit as control): the agent changes the training recipe from Valency literature. It may also add open external datasets (`allow_external_data`).
+- **Line 2, Valency-guided synthetic data** (`configs/agent_synth.yaml`, `data_only: true`): the B0 training recipe stays fixed and only the training data changes. Valency route finding picks how to simulate dual-phase micrographs, and the agent sets the `synthetic` generator from those cards. It shares the B0 baseline, so results compare directly with B0 and line 1.
+
 Literature arms can now add data to TRAINING only. Validation and test stay DP800, and each switch is recorded as a `protocol_change` in the run ledger.
 
 - `allow_external_data` (needs `fetch_datasets`): open-license datasets that Valency links to are downloaded, unpacked and described on the worker. The agent may add one or two with the `extra_data` key (image folder, mask folder, label map, crop fraction).
 - Downloads now include GitHub release files and figshare collections on publisher subdomains. `mit-license` counts as open. `scripts/prepare_external.py` runs in the training container after each fetch. It rasterizes polygon annotation tables into 0/1 masks, converts colour masks to integer ids, and lists the mask values of every folder.
-- `allow_synthetic`: Valency route finding is a dedicated step. Every `synth_route_every` iterations (default 5), the literature model searches Valency for the published method that best simulates dual-phase ferrite/martensite micrographs. The verified papers become synthesis-route cards S1, S2, … with a concrete recipe for our generator. They are stored in `<arm>/synth_route.json(l)` and in the ledger (`kind: synth_route`). The agent may then add procedural micrographs with exact masks through the `synthetic` key (`seg/synth.py`: Voronoi grains with log-normal size variation, martensite placed at random, along boundaries and triple junctions or in bands, procedural or real-texture rendering). A synthetic proposal must cite an S card, so each trial records which paper its generator follows. `synthetic_reference` in the agent YAML gives measured DP800 statistics.
+- `allow_synthetic` (line 2): Valency route finding is a dedicated step. Every `synth_route_every` iterations (default 5), the literature model searches Valency for the published method that best simulates dual-phase ferrite/martensite micrographs. The verified papers become synthesis-route cards S1, S2, … with a concrete recipe for our generator. They are stored in `<arm>/synth_route.json(l)` and in the ledger (`kind: synth_route`). The agent may then add procedural micrographs with exact masks through the `synthetic` key (`seg/synth.py`: Voronoi grains with log-normal size variation, martensite placed at random, along boundaries and triple junctions or in bands, procedural or real-texture rendering). A synthetic proposal must cite an S card, so each trial records which paper its generator follows. `synthetic_reference` in the agent YAML gives measured DP800 statistics.
 - Without these keys the crop sampler and protocol are unchanged, so existing runs resume as before.
 
 ## 2026-12-15 · Valency-guided experiments and offline HPC execution

@@ -75,3 +75,18 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(fake.call_count, 2)
             rows = [json.loads(x) for x in (Path(t) / "ledger.jsonl").read_text().splitlines()]
             self.assertEqual([r["kind"] for r in rows], ["synth_route", "synth_route"])
+
+
+class DataOnlyTests(unittest.TestCase):
+    def test_only_data_keys(self):
+        ok = {"synthetic": {"fraction": 0.2}}
+        self.assertEqual(schema.validate(ok, synthetic=True, data_only=True), [])
+        errs = schema.validate({"optim.lr": 1e-3}, synthetic=True, data_only=True)
+        self.assertTrue(any("fixed" in e for e in errs))
+        self.assertNotIn("optim.lr", schema.describe(synthetic=True, data_only=True))
+        self.assertIn("synthetic", schema.describe(synthetic=True, data_only=True))
+
+    def test_synth_config_loads(self):
+        from seg import config as C
+        a = C.load("configs/agent_synth.yaml")
+        self.assertTrue(a["data_only"] and a["allow_synthetic"] and not a["allow_pretrained_changes"])
