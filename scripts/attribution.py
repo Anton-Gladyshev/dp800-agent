@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+
+from scripts import report_heading
 from seg import ledger
 
 
@@ -27,7 +29,7 @@ def describe(arm, control, lit, ctrl):
     for event in ctrl:
         if event.get("status") == "ok" and event.get("fingerprint"):
             tried.setdefault(event["fingerprint"], event["iter"])
-    lines = [f"# Valency attribution for {arm} versus {control}", "",
+    lines = [report_heading(f"Valency attribution for {arm} versus {control}"), "",
              f"Recorded iterations in {arm} and {control} were {len(lit)} and {len(ctrl)} respectively.",
              "The control column matches complete configuration fingerprints from successful trials. "
              "Each gain is relative to that arm's previous selection. A citation alone does not establish causality.", ""]

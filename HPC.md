@@ -1,4 +1,4 @@
-# Running the DP800 project on an HPC
+# Agent: Become HUMAN · HPC guide
 
 Use this guide if the machine running Claude Code can submit jobs to a separate cluster. A server with a direct GPU allocation can instead use [README.md](README.md). Nothing in the package starts automatically.
 

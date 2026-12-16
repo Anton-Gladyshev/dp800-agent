@@ -1,6 +1,12 @@
-# DP800 phase segmentation for challenge 1.21
+# Agent: Become HUMAN
 
-This package compares U-Net, U-Net++ and Attention U-Net on ferrite and martensite in SEM images. It also provides the B0–B3 research workflow with Valency MCP. All training is opt-in. The archive has no dataset, trained weights, account settings or run history.
+*Hypothesis-driven Understanding of Microstructures via Agentic literature Navigation.*
+
+**Microscopy Hackathon 3 · Challenge 1.21 · DP800 steel phase segmentation**
+
+Can a research agent use the literature to improve how we identify ferrite and martensite in SEM images of DP800 steel? Agent: Become HUMAN uses Valency MCP to find relevant papers, propose experiments and test hypotheses against validation results.
+
+The B0–B3 workflow compares researcher-led and agent-guided experiments with models including U-Net, U-Net++ and Attention U-Net. Training is opt-in. The repository excludes datasets, trained weights, account settings and run history.
 
 **For a workstation connected to a cluster, start with [HPC.md](HPC.md).** For a single GPU server, use the commands below from the extracted `dp800_agent` directory. The architecture comparison works independently of Claude and Valency.
 

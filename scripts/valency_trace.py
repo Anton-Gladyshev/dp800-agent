@@ -14,6 +14,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from scripts import report_heading
 from seg import ledger
 
 VALENCY_STEPS = ("literature", "resources", "synth_route")
@@ -59,7 +60,7 @@ def report(runs: Path, arm: str) -> str:
     for r in decided:
         for k, v in (r.get("valency_share") or {}).items():
             share[k] += v
-    lines = [f"# Valency usage report: {runs.name}/{arm}", "",
+    lines = [report_heading(f"Valency usage for {runs.name}/{arm}"), "",
              f"- Valency MCP calls: {len(calls)} ({', '.join(f'{k} {v}' for k, v in sorted(by_step.items()))}), "
              f"{tool_calls} verified tool calls, cost ${sum(r.get('cost_usd', 0) for r in calls):.2f}",
              f"- Papers verified from Valency responses: {len(papers)}",

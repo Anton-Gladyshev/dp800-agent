@@ -9,6 +9,7 @@ from pathlib import Path
 
 from seg import ledger
 from seg import config as C
+from scripts import report_heading
 from scripts.attribution import describe as describe_attribution
 from scripts.selection import BASELINE, human_decision, latest_test, selected, trial
 
@@ -249,7 +250,7 @@ def markdown(rows, records, smoke=False, architectures=None, panels=None):
     def table(headers, body):
         return [line(headers), line(["---"] * len(headers)), *(line(row) for row in body), ""]
     title = "Synthetic smoke test for the DP800 workflow" if smoke else "DP800 phase segmentation"
-    md = [f"# {title}", "",
+    md = [report_heading(title), "",
           "Scores show the mean and sample standard deviation over seeds. Δ is relative to B0. "
           "Martensite area errors are in percentage points. A dash indicates missing or inapplicable data.", ""]
     md += table(["Arm", "Selected model", "Validation mIoU", "Δ", "Validation MAE", "Test mIoU", "Test MAE", "Test bias"],

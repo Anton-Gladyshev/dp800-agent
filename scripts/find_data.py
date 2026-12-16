@@ -32,6 +32,7 @@ import urllib.request
 from pathlib import Path
 
 from agent.evidence import RESOURCE_URL as LINK, resource_urls
+from scripts import report_heading
 
 DATASET_PAPER = "arXiv:2401.01147"  # Zenodo 11224127, the DP800 benchmark source
 QUERIES = [
@@ -612,7 +613,7 @@ def download(rows: list[dict], dest: Path, max_bytes: int) -> list[dict]:
 
 
 def markdown(rows: list[dict]) -> str:
-    lines = ["# Data and weights found through Valency", "",
+    lines = [report_heading("Data and weights found through Valency"), "",
              "Stage 1 (Valency) gives the paper. Stage 2 (link following) gives the source, license and size.", "",
              "| Paper | Year | Source | Kind | License | Size |", "| --- | --- | --- | --- | --- | --- |"]
     for p in rows:

@@ -1,4 +1,4 @@
-# Transfer notes
+# Agent: Become HUMAN · Transfer notes
 
 ## 2026-12-16 · Every decision traceable to Valency
 
