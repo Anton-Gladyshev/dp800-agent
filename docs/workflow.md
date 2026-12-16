@@ -1,6 +1,6 @@
 # DP800 experiment workflow
 
-[Project and quick start](../README.md) · [Two-page quickstart (PDF)](Agent-Become-HUMAN-Quickstart.pdf) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md)
+[Project and quick start](../README.md) · [Two-page quickstart](quickstart.md) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md)
 
 [Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [Self-hosted llm3](#self-hosted-llm3) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
 
