@@ -1,8 +1,7 @@
-# All-in run (Meng 2026-12-16): the free HU llm3 model uses everything the workflow offers, all grounded in Valency:
-# recipe and architecture changes from papers, open external datasets, newly discovered weights, full-text values,
-# Valency route finding for synthetic data, and figure reading (llm3 reads the images). Starts from line 1's best
-# recipe. Every changed parameter names its source (Valency card, dp800_stats or assumption); unanswered values
-# go back to Valency as open questions. Runs continuously: stop with runs_all_llm3/B2/STOP.
+# All-in experiment with a self-hosted llm3 model. Set DP800_MODEL_URL before running.
+# Starting from the best line 1 recipe, explore architecture, external datasets, pretrained weights,
+# full-text evidence, synthetic data and paper figures. Each changed parameter requires provenance.
+# Create runs_all_llm3/B2/STOP to stop after the current round.
 arm: B2
 base_config: configs/line1_best.yaml
 runs: runs_all_llm3
@@ -34,5 +33,5 @@ synthetic_reference: {martensite_fraction_mean: 0.285, martensite_fraction_p10_p
 figure_extract: true
 figure_model: llm3
 figure_max_papers: 3
-model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
+model_endpoint: {base_url_env: DP800_MODEL_URL, token: none, free: true}
 cli_timeout_s: 2400

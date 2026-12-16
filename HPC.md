@@ -1,148 +1,150 @@
 # Agent: Become HUMAN · HPC guide
 
-Use this guide to submit jobs from a workstation to a separate cluster. Start with the [Slurm quick start](README.md#quick-start-on-slurm) for the shortest path from setup to a Valency report.
+[Quick start](README.md#quick-start-on-slurm) · [Configure](#1-choose-a-setup) · [Slurm](#2-configure-the-scheduler) · [Submit](#3-submit-from-the-controller) · [Final evaluation](#4-finish-on-the-hpc) · [Windows](#windows-controller-with-a-jump-host-and-apptainer-workers) · [Migration](#migrate-an-existing-setup)
 
-| Location | Responsibilities |
-|---|---|
-| Connected workstation | Claude Code, Valency sign-in, trial requests, ledger and agent decisions |
-| HPC shared project directory | Prepared images, split, training environment, GPU jobs, checkpoints and final reports |
+The **controller** runs Claude Code and Valency MCP, records decisions and submits trials. The **worker** keeps the DP800 images, runs training and saves checkpoints. Only the controller needs service credentials.
 
-The controller sends a small JSON training request and receives a summary. The worker needs neither a Valency login nor an API key. Keep credentials off the cluster. Use the same code release and relative directory structure on both machines.
+## 1. Choose a setup
 
-## 1. Prepare both machines
+Use Python 3.10–3.12 and the same release on both machines. Run commands from the repository root. Start the interactive guide with `python -m scripts.configure` or select a role directly.
 
-Clone or extract the same release on each machine. Run commands from the repository root with Python 3.10–3.12. On the workstation install `python -m pip install -r requirements-controller.txt`. Add Matplotlib there only if you want to generate plots locally. The architecture comparison itself requires no LLM or plugin.
+| Where you run setup | Command | What to provide |
+|---|---|---|
+| Workstation with SSH access | `python -m scripts.configure --role controller` | SSH alias, absolute remote project path, optional jump host and model URL |
+| Cluster receiving SSH jobs | `python -m scripts.configure --role worker` | Slurm resources, Python environment or Apptainer image, external resource directory |
+| Connected login node with one shared checkout | `python -m scripts.configure --role shared` | Controller and worker settings in one project, without SSH |
+| Controller without a submission route | `python -m scripts.configure --role manual` | Controller settings for [file handoff](#manual-handoff-for-pbs-lsf-or-restricted-ssh) |
 
-On the HPC, [install the worker dependencies and prepare the split](README.md#1-prepare-the-split). Use a project or scratch location visible from login and compute nodes. Follow local rules for installing packages and allocating compute. Preserve the environment with `python -m pip freeze > environment.txt` inside the training environment.
+For SSH, configure **both** machines. Use a remote path without spaces, accessible from login and compute nodes. The SSH account needs permission to invoke `sbatch`. For a shared checkout, run setup once. When editing a profile, press Enter to keep a value or type `-` to clear an optional setting.
 
-The default B0 trains from random initialization. To include pretrained encoders, complete the offline weight check in step 2 **before B0**. Then copy the finalized `configs/b0.yaml` and `data/split.json` from the HPC to the controller at the same relative paths. Use the worker's data root and keep both copies of the manifest identical. Raw images and model weights stay on the worker.
+```bash
+python -m scripts.configure --check
+```
+
+This checks local settings offline. It needs no GPU and submits no jobs. Check SSH connectivity and cluster access separately. The tools read the Git-ignored `hpc/.env.controller` and `hpc/.env.cluster` files automatically. Existing environment variables take precedence. Keep credentials out of both files.
+
+### Install dependencies
+
+- **Controller.** Install `python -m pip install -r requirements-controller.txt`. [Connect Valency MCP](README.md#2-connect-valency-mcp) for literature-guided trials. The architecture comparison needs no model service. For [self-hosted llm3](docs/workflow.md#self-hosted-llm3), supply the model URL during setup.
+- **Native worker.** Activate the configured virtual environment. Install your site's matching PyTorch and torchvision builds, then `python -m pip install -r requirements.txt`. Use the optional Git-ignored `hpc/.env.worker` Bash file for custom activation or modules.
+- **Apptainer worker.** Select Apptainer in setup and [build or reuse the image](#apptainer-on-the-worker). The runner selects the configured runtime automatically.
+
+On the worker, [prepare the split](README.md#1-prepare-the-split) and complete any [offline weight checks](#optional-offline-encoder-inventory) before B0. For separate checkouts, copy the finalized `configs/b0.yaml` and `data/split.json` to the same relative paths on the controller. Keep worker paths in the configuration.
 
 ## 2. Configure the scheduler
 
-**Slurm is an example.** For other schedulers, use the manual handoff below.
+The worker and shared profiles cover partition, account, GPU request (GRES), CPUs, memory and wall time. Leave optional fields blank for site or job defaults. The training template requests `gpu:1`, 6 CPUs, `48G` of memory and `04:00:00` for **all seeds of one trial**.
 
-- Use the worker's optional `hpc/.env.worker` for local paths, Python activation or module setup. [Slurm environment isolation](https://slurm.schedmd.com/sbatch.html) with `--export=NIL` discards ordinary submit-shell variables. Build and GPU jobs load this Git-ignored Bash file from the project root through `hpc/site_env.sh`. Keep credentials out of it.
-- Set your project account, partition, GPU request, CPU count, memory and wall time in the relevant `hpc/*.sbatch` headers. The training template requests one GPU, six CPUs, 48 GiB host RAM and four hours **per candidate across all seeds**. These are starting values. The scripts reject CPU fallback on GPU jobs.
-- If extraction stripped executable permissions, run `chmod +x hpc/*.sh hpc/*.sbatch hpc/icesheet/*.sh hpc/icesheet/*.sbatch` on POSIX systems.
-- On the workstation, use your existing SSH alias and specify the remote project root. Replace the sample values. The SSH helpers assume Bash, a simple absolute path without spaces, and permission to run `sbatch` through SSH.
+Use `bash hpc/submit.sh` for builds, smoke checks, validation panels and final evaluation. It applies the local Slurm profile. Direct `sbatch` calls bypass the profile's scheduler options, so supply any required flags explicitly.
+
+### Apptainer on the worker
+
+The default image is `$PWD/data/containers/dp800-cu118.sif` and the default bind path is `$PWD`. Choose a bind directory that covers the project, data and weights. The supplied V100-compatible template targets CUDA 11.8. Check compatibility with your GPUs before building.
+
+For a new image, build once with the configured partition and account. The build needs no GPU.
 
 ```bash
-export DP800_HOST=my-cluster
-export DP800_REMOTE=/scratch/mygroup/dp800_agent
-# Optional login host which can SSH to DP800_HOST in batch mode
-# export DP800_JUMP=my-gateway
+bash hpc/submit.sh build
 ```
 
-Training, optional fetching and final handoff all follow this route. If both processes share one project tree and the controller can call `sbatch` directly, leave all three SSH variables unset and skip the ledger transfer in step 4.
+For a separate build partition, use `DP800_SLURM_PARTITION=your_partition bash hpc/submit.sh build` in place of that command.
+
+Wait for the build to complete. For interactive preparation, run the data and weight commands inside the image. For example, with the default paths, use `apptainer shell -B "$PWD" "$PWD/data/containers/dp800-cu118.sif"` from the worker project root.
 
 ### Optional offline encoder inventory
 
-The worker looks for trusted ImageNet files such as `data/external/imagenet/resnet34.pth` and original NASA filenames under `data/external/microscopynet/`. To move both directories, set `DP800_RESOURCE_DIR` in `hpc/.env.worker`. Individual overrides use `DP800_IMAGENET_DIR` and `DP800_MICRONET_DIR`. The worker loads only local checkpoints approved in the inventory. Missing files and digest mismatches fail the requested experiment.
-
-If you intend to use these files, verify their origin and run the following in the worker's Python environment. For Apptainer use the container command in the Windows and V100 section. Skip this step if you have no pretrained files.
+The standard B0 starts with random initialization. To permit pretrained candidates, place trusted ImageNet files such as `resnet34.pth` in `data/external/imagenet/` and original MicroNet files in `data/external/microscopynet/`, or use the configured resource directory.
 
 ```bash
-source hpc/site_env.sh
 python -m scripts.check_weights --update-config configs/b0.yaml
 python -m scripts.check_weights --check-config configs/b0.yaml
 ```
 
-Keep the same inventory for every comparison arm. Use a fresh run directory if the files, split or baseline change.
+Run these commands in the worker environment before sharing the configuration. The [combined search](docs/workflow.md#prepare-the-shared-starting-recipe) has its own pinned inventory. Verify that inventory without regenerating it.
 
 ## 3. Submit from the controller
 
-The first command launches the matched architecture experiment. It runs B0 once and two B1 variants. The controller waits for one batch at a time. Leave the session running. The three agent commands are optional and use Claude credits. [Connect Valency MCP](README.md#2-connect-valency-mcp) on the workstation before running B2 or B3. These examples allow worker-side weight caching over SSH. Omit both `--fetch-runner` options for a metadata-only resource search, including when you use a shared tree without SSH.
+The first command launches B0 and two B1 architecture trials. The remaining commands run the optional agent comparisons and can incur Claude charges. Keep the controller session open while each job runs.
 
 ```bash
 python -m scripts.compare_architectures --runner hpc/slurm_runner.sh
-python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/icesheet/jump_fetch.sh
-python -m agent.loop --agent-config configs/agent_b3.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/icesheet/jump_fetch.sh
+python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh
+python -m agent.loop --agent-config configs/agent_b3.yaml --runner hpc/slurm_runner.sh
 python -m agent.loop --agent-config configs/agent_b2_nolit.yaml --runner hpc/slurm_runner.sh
 ```
 
-For B0 alone, run `python -m scripts.trial --config configs/b0.yaml --arm B0 --tag baseline --runner hpc/slurm_runner.sh`. A later architecture comparison reuses that B0. The optional command `sbatch --export=NIL hpc/panels.sbatch --runs runs` runs on the cluster after all three architectures finish and renders validation panels without reading test images.
+For B0 alone, run the `scripts.trial` command from the [pilot](README.md#3-submit-the-baseline-and-agent-trials). A later architecture comparison reuses that B0. See the [workflow reference](docs/workflow.md#plan-a-matched-comparison) to match human and agent budgets.
 
-An optional synthetic pipeline check on a GPU is available as `sbatch --export=NIL hpc/smoke.sbatch`. It trains on generated images in a separate directory and makes no live LLM calls. It is independent of the real benchmark.
+| Optional worker job | Run from the cluster project root |
+|---|---|
+| Check the pipeline on generated images without live model calls | `bash hpc/submit.sh smoke` |
+| Compare predictions on validation images after all three architectures finish | `bash hpc/submit.sh panels --runs runs` |
 
 ### Worker downloads and exploratory runs
 
-The matched comparison uses `weight_policy: fixed`. B2 and B3 can cache newly discovered weights, but the B0 inventory determines which checkpoints are eligible for the comparison. The defaults enable `fetch_resources` and leave `fetch_datasets` off. Discovered datasets remain separate from the benchmark.
+The standard B2 and B3 commands above search for resources and retain metadata. To enable worker downloads over SSH or in a configured shared checkout, append `--fetch-runner hpc/apptainer/jump_fetch.sh` to those agent commands. The helper needs download permission, Python 3 and access to the worker project. In shared mode, it runs directly on the login node. Use the same project-relative resource directory in the worker setup and the agent YAML `resource_dir`.
 
-For a separate exploratory run, copy an agent YAML, set `weight_policy: discovery` and choose a new `runs` directory with its own B0. Pass the same training and fetch runners shown above. Keep these exploratory scores separate from the fixed-inventory comparison.
+The matched comparison uses `weight_policy: fixed`. Only weights approved before B0 can enter training. The [combined search](docs/workflow.md#start-a-fresh-run) uses `weight_policy: discovery` and requires a fetch runner for remote execution. Keep exploratory runs separate.
 
-The controller passes `resource_max_gb` and `resource_dir` to the remote fetcher. Use a relative directory such as `data/external` that matches `DP800_RESOURCE_DIR` on the worker. The login node needs permission to download, a Python 3 interpreter named `python3` and access to the shared project tree. The helper requires a worker host even when the controller can submit directly. With `--stage` or `--runner` and neither CLI nor YAML fetch runner, automatic resource downloads stay off.
+### Optional held GPU jobs
+
+If your site supports held allocations, export `DP800_HOLD_WORKER` and `DP800_HOLD_PYTHON` on the controller with the absolute worker project and Python executable paths. Use `--runner hpc/hold/hold_runner.sh` from the cluster login node.
+
+The runner tries a free slot in a running `hold-*` job, then an immediate GPU allocation, then the SSH worker. Configure the SSH fallback first. The [hold job template](hpc/hold/hold_gpu.sbatch) writes `hold_%j.out` in the submission directory by default.
+
+The immediate request defaults to `gpu:1` on the Slurm default partition. To target specific hardware, export `DP800_HOLD_GRES=gpu:l40s:1` or another site-supported GRES and optionally set `DP800_L40_PARTITION` on the controller.
 
 ## 4. Finish on the HPC
 
-Complete all experiments and effort logs first. In the **separate SSH directory** setup, run `bash hpc/push_final.sh runs` once from the controller. This transfers only the ledger and agent selections using the configured direct or two-hop route. The worker stages the transfer, checks for conflicting selections and installs the ledger last without replacing an existing ledger. Success creates `runs/handed_off` on the controller. After a disconnect, inspect the worker ledger before retrying. Keep any existing worker test records.
+Complete all experiments and effort logs. Freeze the model choices before opening the held-out test set.
 
-After freezing all choices, submit from the **HPC project root**. Keep just the completed arms in the command. The held-out test is a final evaluation, never a tuning step.
+1. **Separate SSH checkouts.** Run `bash hpc/push_final.sh runs` once from the controller. It transfers the ledger and selections, preserves existing test records and marks success with `runs/handed_off`. Skip this transfer for a shared checkout.
+2. **Worker.** Include only completed arms in the final submission. This example evaluates B0, B1 and B2. For the README pilot, omit B1.
 
 ```bash
-sbatch --export=NIL hpc/final.sbatch runs B0 B1 B2 B3 B2-noLit
+bash hpc/submit.sh final runs B0 B1 B2
 ```
 
-The authoritative results are now on the HPC in `runs/report/` and `runs/<arm>/final_test/`. Keep the HPC ledger with the test-access records.
+Collect `runs/report/`, `runs/<arm>/final_test/` and the worker ledger with its test-access records. For a different run root, use that directory in both the transfer and final commands.
+
+## Windows controller with a jump host and Apptainer workers
+
+Configure the workstation with `python -m scripts.configure --role controller` in PowerShell. Enter the optional jump host when prompted. Install Git Bash for the Windows launchers. Set `DP800_BASH` if Bash is outside `C:\Program Files\Git\bin\bash.exe`. Configure the cluster separately with the worker role.
+
+```powershell
+$env:PYTHONUTF8 = "1"
+python -m scripts.compare_architectures --runner hpc/apptainer/jump_runner.cmd
+python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/apptainer/jump_runner.cmd
+```
+
+For optional worker downloads, append `--fetch-runner hpc/apptainer/jump_fetch.cmd` to the agent command. After freezing decisions, run `.\hpc\apptainer\push_final.cmd runs` once and follow [step 4](#4-finish-on-the-hpc) on the cluster.
+
+If overriding `DP800_REMOTE` in Git Bash, export `MSYS2_ENV_CONV_EXCL=DP800_REMOTE` to preserve the POSIX path when Python inherits it. Keep shell and Slurm scripts in LF format. Leave the workstation awake while `sbatch --wait` holds the connection open.
 
 ## Manual handoff for PBS, LSF or restricted SSH
 
-Use `--stage` in place of `--runner hpc/slurm_runner.sh`. The controller prints request paths. For each request, copy only that file to the same relative path on the HPC. From an allocated job in the HPC project root, activate the environment and run the worker with the actual path.
+Choose the manual controller role and replace `--runner hpc/slurm_runner.sh` with `--stage`. Copy each printed request to its matching relative path on the worker. From an allocated job, activate the worker environment and substitute the actual request path.
 
 ```bash
 export DP800_REQUIRE_CUDA=1
 python -m scripts.worker runs/B0/baseline/request.json
 ```
 
-Copy the resulting `summary.json` back beside the request on the controller. Repeat the original controller command with `--stage --resume`. Continue until all requests have been collected. The architecture comparison stages both B1 requests after B0. The agent stores a pending proposal before dispatch, so collecting its results does not repeat the proposal call.
+Copy each `summary.json` back beside its request. Repeat the original controller command with `--stage --resume` until all results are collected. A pending proposal is reused.
 
-When ready for final evaluation, transfer `runs/ledger.jsonl` and each agent's `runs/<arm>/state.json` once to the cluster without overwriting existing test records. Run the [final evaluation and report commands](docs/workflow.md#freeze-decisions-and-evaluate-once) inside a GPU allocation.
+After freezing decisions, transfer `runs/ledger.jsonl` and each agent's `runs/<arm>/state.json` once without overwriting existing test records. Run the [final evaluation and report commands](docs/workflow.md#freeze-decisions-and-evaluate-once) inside a GPU allocation.
 
-## Windows controller with a jump host and Apptainer workers
+## Migrate an existing setup
 
-This template connects a Windows workstation to a Slurm cluster of V100 nodes (icesheet) through an optional SSH jump host. The files are in `hpc/icesheet/`. The bridge tests use local stand-ins for SSH and Slurm. Confirm site settings before submitting jobs.
+Before switching versions, record your site settings locally and let active jobs finish. Preserve any custom activation in `hpc/.env.worker`.
 
-**Worker.** The V100 template targets `sm_70` using PyTorch 2.7.1 with CUDA 11.8, SMP 0.5.0 and timm 1.0.22. On the worker copy, replace `hpc/worker_env.sh` and `hpc/train.sbatch` with their versions from `hpc/icesheet/`. Configure the account, partition and GPU type for your site, including the final and validation jobs. The training header requests one V100, four CPUs and `--gres-flags=disable-binding`.
-
-For custom paths, create `hpc/.env.worker` on the HPC with your site's settings. The bind mount must cover the project and any external checkpoint directories.
-
-```bash
-DP800_SIF=/testpool/ops/user/Container/dp800/dp800-cu118.sif
-DP800_BIND=/testpool
-DP800_RESOURCE_DIR=data/external
-```
-
-Launch the build once with `sbatch hpc/icesheet/build.sbatch`. It uses a temporary directory on the node. After the build completes, training and evaluation use the same image and binding. To scan optional weights on CPU with the example paths above, run these from the HPC project root.
-
-```bash
-source hpc/site_env.sh
-apptainer exec -B "$DP800_BIND" "$DP800_SIF" python -m scripts.check_weights --update-config configs/b0.yaml
-```
-
-**Line endings.** The repository sets LF for Bash, Slurm and Apptainer files. If you see `set: pipefail: invalid option name` on a worker copied from an older Windows checkout, convert all shell and batch scripts in both `hpc/` and `hpc/icesheet/` to LF.
-
-**Controller.** Python cannot execute `.sh` files on Windows. Use `hpc/icesheet/jump_runner.cmd`, which calls Git Bash. It accepts Windows-style request paths and reaches the worker through an optional jump host.
-
-```powershell
-$env:PYTHONUTF8 = "1"          # the Claude CLI emits UTF-8; without this Windows Python decodes it as GBK or cp1252
-$env:DP800_JUMP = "hpc"        # SSH alias of the jump host, omit for a direct connection
-$env:DP800_HOST = "user@worker-login.example.org"
-$env:DP800_REMOTE = "/testpool/ops/user/dp800_agent"
-python -m scripts.compare_architectures --config configs/b0.yaml --runs runs --runner hpc/icesheet/jump_runner.cmd
-python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/icesheet/jump_runner.cmd --fetch-runner hpc/icesheet/jump_fetch.cmd
-```
-
-Use the same runners with `configs/agent_b3.yaml`. For `configs/agent_b2_nolit.yaml` use the training runner alone. Once every intended arm and effort entry is complete, run `.\hpc\icesheet\push_final.cmd runs` from PowerShell. Submit the final evaluation on the worker as described in step 4.
-
-If you export these variables from Git Bash instead of PowerShell, also set `MSYS2_ENV_CONV_EXCL=DP800_REMOTE`. Otherwise Git Bash rewrites `/testpool/...` into a Windows path when Python inherits it, and the runner fails with exit status 2. Set `DP800_BASH` if Git Bash is not in `C:\Program Files\Git\bin\bash.exe`. Keep the computer awake while `sbatch --wait` holds the SSH connection open. After B0, the three agent controllers can run in parallel on a filesystem that supports file locking. Use one controller per arm. Keep the same runner flags when adding `--resume`.
-
-**Interrupted jobs.** If a queued trial is cancelled, its controller exits. Move `runs/<arm>/<tag>/submitted` and `submission.log` aside on the worker, then repeat the controller command with `--resume`. A stored proposal is reused, so the LLM is not called again.
-
-## Model backend
-
-The controller uses Claude by default. To use the [self-hosted HU llm3 server](docs/workflow.md#self-hosted-model-server-hu-llm3), connect the workstation to the HU network or VPN and review [`configs/agent_b2_llm3.yaml`](configs/agent_b2_llm3.yaml).
+1. Run setup with the same SSH target, remote root, Slurm resources, Python or container paths, bind mounts, external resource directory and model URL. Preserve any [held GPU settings](#optional-held-gpu-jobs) separately.
+2. Update launcher paths to `hpc/apptainer/` for the container, download and Windows helpers or `hpc/hold/` for held jobs. Check each machine with `python -m scripts.configure --check`.
+3. Keep the same run directories, data, checkpoints and model names. Add `--resume` to the original controller command with the updated runner paths.
 
 ## Recovery
 
-- After a disconnect, inspect the queue, the trial's `submission.log`, `slurm-*.out`, and `error.txt` if present. Repeat the original command with `--resume` after completion. The runner can collect a finished summary without a new submission.
-- If the scheduler rejected the job or terminated it before writing a summary, first confirm no job is queued or running. Archive the trial's stale `submitted/` directory and any stale `worker.lock` on the HPC before resubmitting. A partial seed starts over. A recorded failure remains in the ledger.
-- Changing the budget, class mapping, split or baseline calls for a fresh run directory. Update `runs` in each agent YAML to match `--runs`. The Slurm bridge accepts one simple relative folder name for the run root.
+- After a disconnect, inspect the queue, `submission.log`, `slurm-*.out` and `error.txt`. Resume after completion to collect an existing summary.
+- For a rejected or cancelled submission, confirm the job has left the queue before archiving stale `submitted/` or `worker.lock` entries. A partial seed starts over. A recorded failure remains in the ledger.
+- After an interrupted final transfer, inspect the worker ledger before retrying. Keep existing test records.
+- Use one controller per arm. Changing the split, budget, model choices or comparison protocol calls for a fresh run directory.

@@ -216,6 +216,13 @@ def main():
     a["pinned_weights"] = cfg0.get("weight_inventory", {})
     if (cfg0["model"]["arch"] == "TinySmoke") != (a["backend"] == "mock"):
         parser.error("Use the mock backend only with TinySmoke and vice versa.")
+    # Check connection settings before creating or modifying a run.
+    try:
+        llm = MockLLM() if a["backend"] == "mock" else ClaudeCLI(
+            a.get("cli", "claude"), a.get("literature_tools"), a["max_budget_usd_per_call"],
+            timeout_s=int(a.get("cli_timeout_s", 900)), endpoint=a.get("model_endpoint"))
+    except ValueError as exc:
+        parser.error(str(exc))
     rules = selection_rules(cfg0)
     start = baseline(cfg0, runs)
     require_dispatch(runs, args)
@@ -247,9 +254,6 @@ def main():
     check_result(best, request_identity(best_cfg, "B0" if tag == "it00" else arm,
                                         "baseline" if tag == "it00" else tag))
     tried = {start["fingerprint"]} | {h["fingerprint"] for h in history if "fingerprint" in h}
-    llm = MockLLM() if a["backend"] == "mock" else ClaudeCLI(
-        a.get("cli", "claude"), a.get("literature_tools"), a["max_budget_usd_per_call"],
-        timeout_s=int(a.get("cli_timeout_s", 900)), endpoint=a.get("model_endpoint"))
     if pending.exists() and json.loads(pending.read_text())["iter"] <= len(history):
         pending.unlink()
     t0 = time.monotonic()

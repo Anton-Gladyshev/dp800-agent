@@ -15,10 +15,9 @@ python3 -m scripts.find_data --download "$3" --max-gb "$2" --sources "$request" 
 grep -v '^\[' "$out" || true
 grep '^\[' "$out" | tail -n 1 >"$out.json"
 # Describe datasets with image tools from the training container (polygon/colour masks, label values).
-[[ -f hpc/site_env.sh ]] && source hpc/site_env.sh
-: "${DP800_SIF:=/testpool/ops/${USER:-$(id -un)}/Container/dp800/dp800-cu118.sif}"
+source hpc/site_env.sh
 if [[ -s "$out.json" && -f "$DP800_SIF" ]] && command -v apptainer >/dev/null &&
-   described=$(apptainer exec -B "${DP800_BIND:-/testpool}" --pwd "$PWD" "$DP800_SIF" env PYTHONPATH="$PWD" \
+   described=$(apptainer exec -B "$DP800_BIND" --pwd "$PWD" "$DP800_SIF" env PYTHONPATH="$PWD" \
        python -m scripts.prepare_external --log "$out.json" 2>/dev/null | grep '^\[' | tail -n 1) && [[ -n "$described" ]]; then
     printf '%s\n' "$described"
 else

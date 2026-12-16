@@ -1,4 +1,4 @@
-# B2 on the HU llm3 server (HU network only, no API key, no recorded spend). See README "Self-hosted model server".
+# B2 with a self-hosted llm3 model. Set DP800_MODEL_URL before running.
 arm: B2
 base_config: configs/b0.yaml
 runs: runs
@@ -18,10 +18,10 @@ fetch_resources: true # remote runs need a fetch runner. Otherwise they retain m
 fetch_datasets: false # external datasets are never included in the DP800 split
 resource_dir: data/external
 resource_max_gb: 5
-fetch_runner: null     # remote worker: hpc/icesheet/jump_fetch.cmd or .sh (or pass --fetch-runner)
+fetch_runner: null     # pass --fetch-runner for remote downloads
 fulltext: true          # read the open-access text of the top verified papers each iteration
 fulltext_max_papers: 3
 fulltext_cache: literature_cache/paper_cards
-model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
+model_endpoint: {base_url_env: DP800_MODEL_URL, token: none, free: true}
 literature_max_queries: 2  # llm3 runs every tool for every query; two queries finish within the limits
 cli_timeout_s: 2400        # per model call; llm3 tool loops are slower than Claude

@@ -432,6 +432,12 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
  */
 
+.role-options{grid-column:1;min-width:0;margin-top:18px}
+.role-options label{display:block;color:#c5bcd9;font-size:14px;font-weight:510;margin-bottom:7px}
+.role-options select{font:500 15px/1.5 inter,sans-serif;color:#eee8ff;background-color:#211b33;border:1px solid #bea5ff6e;border-radius:9px;padding:12px;width:100%;text-overflow:ellipsis;cursor:pointer}
+.role-options select:hover{border-color:var(--accent)}
+@media(max-width:480px){.role-options select{font-size:16px;padding:10px 6px}}
+
 </style>
 </head>
 <body>
@@ -530,50 +536,59 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <div class="tint">
     <section class="wrap block" id="installation" aria-labelledby="install-title">
       <p class="eyebrow"><span class="rule"></span>Installation</p>
-      <h2 id="install-title">Connect your workstation and HPC.</h2>
-      <p class="summary">Use Python 3.10–3.12 and Bash. For Windows, containers or manual handoff, see the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md">HPC guide</a>.</p>
+      <h2 id="install-title">Set up your cluster.</h2>
+      <p class="summary">Use Python 3.10–3.12. The setup wizard runs offline and keeps site settings out of Git. For Windows and other schedulers, see the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md">HPC guide</a>.</p>
       <div class="guide">
         <div class="tabrow choices" role="group" aria-label="Installation steps" data-group="install">
           <button aria-pressed="true" aria-controls="clone">1. Get the code</button>
-          <button aria-pressed="false" aria-controls="worker">2. HPC worker</button>
-          <button aria-pressed="false" aria-controls="controller">3. Workstation</button>
+          <button aria-pressed="false" aria-controls="configure">2. Setup wizard</button>
+          <button aria-pressed="false" aria-controls="worker">3. Prepare data</button>
           <button aria-pressed="false" aria-controls="connect">4. Valency MCP</button>
         </div>
         <div class="panels" aria-live="polite">
           <article id="clone">
             <h3>Start with the same revision.</h3>
-            <p>Clone the private repository on each machine with your GitHub access. If the cluster is offline, transfer the same checkout. Create a separate Python environment on each machine.</p>
-            <pre data-label="Both machines"><code>git clone https://github.com/Anton-Gladyshev/dp800-agent.git dp800_agent
+            <p>Clone the repository on each machine. For an offline worker, transfer a copy of the same revision. A shared checkout needs only one copy.</p>
+            <pre data-label="Project setup · Bash"><code>git clone https://github.com/Anton-Gladyshev/dp800-agent.git dp800_agent
 cd dp800_agent
 python3 -m venv .venv
 source .venv/bin/activate</code></pre>
-            <p class="tip">Run the remaining commands from the project root. Reactivate the appropriate environment in each new shell.</p>
+            <p class="tip">Run all commands from the project root. For SSH, run the setup wizard on both machines. It uses Python’s standard library.</p>
+          </article>
+          <article id="configure" hidden>
+            <h3>Choose this machine’s role.</h3>
+            <div class="role-options">
+              <label for="machine">Where are you running setup?</label>
+              <select id="machine">
+                <option value="controller">Workstation · SSH controller</option>
+                <option value="worker">Cluster · Slurm worker</option>
+                <option value="shared">Shared Slurm checkout</option>
+                <option value="manual">Manual handoff</option>
+              </select>
+              <p id="role-help">Enter your SSH alias, the worker’s absolute project path and an optional jump host. Then choose the worker role on the cluster.</p>
+            </div>
+            <pre data-label="Setup wizard · no jobs submitted"><code>python -m scripts.configure --role controller
+python -m scripts.configure --check</code></pre>
+            <p class="tip" id="role-tip">Keep passwords and SSH keys out of the wizard. Your local settings stay in <code>hpc/.env.controller</code>. The check does not connect to the cluster.</p>
           </article>
           <article id="worker" hidden>
             <h3>Prepare the images and masks.</h3>
-            <p>Install PyTorch and torchvision builds compatible with your cluster’s CUDA environment. Obtain the <a href="https://github.com/KalininGroup/2026_ML_for_Microscopy/tree/main/1.%20Data%20Analysis%20%26%20Reconstruction/1.21_Agent-Guided%20Model%20Design%20and%20Optimization%20for%20Phase%20Segmentation%20in%20Multiphase%20Steels">prepared DP800 data</a> separately. Set the image and mask paths in <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/b0.yaml">configs/b0.yaml</a> and save the supplied split as <code>prepared_split.json</code> in the project root.</p>
-            <pre data-label="HPC worker"><code>python -m pip install -r requirements.txt
+            <p>For native Python, activate the configured environment and install compatible PyTorch and torchvision builds. Set the <a href="https://github.com/KalininGroup/2026_ML_for_Microscopy/tree/main/1.%20Data%20Analysis%20%26%20Reconstruction/1.21_Agent-Guided%20Model%20Design%20and%20Optimization%20for%20Phase%20Segmentation%20in%20Multiphase%20Steels">DP800 data</a> paths in <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/b0.yaml">configs/b0.yaml</a> and save the supplied split as <code>prepared_split.json</code>.</p>
+            <pre data-label="Worker · native Python"><code>python -m pip install -r requirements.txt
 python -m pip check
 python -m scripts.make_split --config configs/b0.yaml --from-file prepared_split.json
 python -m scripts.inspect_data --config configs/b0.yaml</code></pre>
-            <p class="tip">Check the label map visually. By default, 0 marks ferrite, 1 martensite and 255 ignored pixels. Configure the Slurm headers and <code>hpc/.env.worker</code> for your site. Copy the finalized <code>configs/b0.yaml</code> and <code>data/split.json</code> to the workstation at the same paths.</p>
-          </article>
-          <article id="controller" hidden>
-            <h3>Set the destination for GPU jobs.</h3>
-            <p>Use your SSH alias and the absolute path to the cluster checkout in place of the two example values. The controller needs SSH access to the login node and permission to submit Slurm jobs there.</p>
-            <pre data-label="Workstation"><code>python -m pip install -r requirements-controller.txt
-export DP800_HOST=my-cluster
-export DP800_REMOTE=/scratch/mygroup/dp800_agent</code></pre>
-            <p class="tip">Keep this shell open for submission. If both machines share one project tree and the controller can run <code>sbatch</code> directly, omit both exports.</p>
+            <p class="tip">For Apptainer, <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md#apptainer-on-the-worker">build or reuse the image</a> and run the two data commands inside it. Copy the final <code>configs/b0.yaml</code> and <code>data/split.json</code> to the same paths on a separate controller.</p>
           </article>
           <article id="connect" hidden>
-            <h3>Give the agent access to the literature.</h3>
-            <p>On your connected workstation, sign into Claude Code. Install the <a href="https://github.com/valency-oss/valency-connectors#claude-code">Valency connector</a> in user scope, authorize it in the browser and restart Claude Code. Keep credentials on the workstation.</p>
-            <pre data-label="Workstation · Claude Code"><code>claude plugin marketplace add valency-oss/valency-connectors --scope user
+            <h3>Connect Valency MCP.</h3>
+            <p>Install the controller dependencies. For literature-guided trials, sign into Claude Code and authorize the <a href="https://github.com/valency-oss/valency-connectors#claude-code">Valency connector</a> in your browser. The architecture comparison only needs the first command.</p>
+            <pre data-label="Controller · Claude Code"><code>python -m pip install -r requirements-controller.txt
+claude plugin marketplace add valency-oss/valency-connectors --scope user
 claude plugin install valency@valency-claude-plugin --scope user
 claude mcp login plugin:valency:valency
 claude mcp list</code></pre>
-            <p class="tip">Confirm that Valency is connected. The optional <code>python -m scripts.check_valency</code> makes a live, paid Claude call. You can compare the three architectures without connecting Valency.</p>
+            <p class="tip">Restart Claude Code after authorization. The optional <code>python -m scripts.check_valency</code> makes a paid Claude call, even if you configured a self-hosted model.</p>
           </article>
         </div>
       </div>
@@ -582,7 +597,7 @@ claude mcp list</code></pre>
   <section class="wrap block" id="usage" aria-labelledby="usage-title">
     <p class="eyebrow"><span class="rule"></span>Usage</p>
     <h2 id="usage-title">Run a controlled comparison.</h2>
-    <p class="summary">Compare models on the same images, seeds and training budget.</p>
+    <p class="summary">These commands use Slurm. For other schedulers, use the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md#manual-handoff-for-pbs-lsf-or-restricted-ssh">manual handoff</a> instead.</p>
     <div class="guide">
       <div class="tabrow choices" role="group" aria-label="Experiment steps" data-group="usage">
         <button aria-pressed="true" aria-controls="baseline">Baseline</button>
@@ -595,34 +610,34 @@ claude mcp list</code></pre>
         <article id="baseline">
           <h3>Compare three U‑Nets.</h3>
           <p>Submit B0 (U‑Net) and the two B1 variants (U‑Net++ and Attention U‑Net) to Slurm. This starts GPU training, with three seeds per architecture and 3,000 optimizer steps per fit. No language model calls are required.</p>
-          <pre data-label="Workstation · submits HPC jobs"><code>python -m scripts.compare_architectures --runner hpc/slurm_runner.sh</code></pre>
-          <p class="tip">Leave the controller running while it waits for each job. To inspect the validation predictions after training, run <code>sbatch --export=NIL hpc/panels.sbatch --runs runs</code> on the cluster.</p>
+          <pre data-label="Controller · submits HPC jobs"><code>python -m scripts.compare_architectures --runner hpc/slurm_runner.sh</code></pre>
+          <p class="tip">Leave the controller running while it waits for each job. To inspect the validation predictions after training, run <code>bash hpc/submit.sh panels --runs runs</code> on the cluster.</p>
         </article>
         <article id="literature" hidden>
           <h3>Ask Valency about a validation error.</h3>
           <p>Once B0 finishes, review <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/agent_b2.yaml">the B2 configuration</a>. The pilot allows three rounds and uses paid Claude calls. The controller sends research queries, configuration and validation diagnostics including sample IDs to external services.</p>
-          <pre data-label="Workstation · paid calls and HPC training"><code>python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh</code></pre>
+          <pre data-label="Controller · paid calls and HPC training"><code>python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh</code></pre>
           <p class="tip">To isolate the value of literature search, repeat with <code>configs/agent_b2_nolit.yaml</code> and the same budget. That control still uses Claude. This example leaves remote resource downloads off. See the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md">HPC guide</a> for worker-side fetching.</p>
         </article>
         <article id="combined" hidden>
           <h3>Run the team’s combined search.</h3>
           <p>Start from the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/line1_best.yaml">saved line 1 recipe</a> in a separate run directory. Valency guides changes to architecture, training, weights and data, including synthetic images informed by published figures.</p>
-          <pre data-label="Workstation · Claude · long run"><code>python -m scripts.trial --config configs/line1_best.yaml --runs runs_synth_all --arm B0 --tag baseline --runner hpc/slurm_runner.sh
-python -m agent.loop --agent-config configs/agent_synth_all.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/icesheet/jump_fetch.sh</code></pre>
-          <p class="tip"><strong>Before submitting</strong>, <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/workflow.md#run-the-combined-search">verify the pinned weights, data paths and download access</a>. This starts GPU jobs, permits downloads and allows up to 1,000 rounds with an estimated USD 150 limit. The <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/agent_all_llm3.yaml">HU llm3 alternative</a> uses <code>runs_all_llm3</code> and requires HU network access.</p>
+          <pre data-label="Controller · Claude · long run"><code>python -m scripts.trial --config configs/line1_best.yaml --runs runs_synth_all --arm B0 --tag baseline --runner hpc/slurm_runner.sh
+python -m agent.loop --agent-config configs/agent_synth_all.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/apptainer/jump_fetch.sh</code></pre>
+          <p class="tip"><strong>Before submitting</strong>, <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/workflow.md#run-the-combined-search">verify the pinned weights, data paths and download access</a>. This starts GPU jobs, permits downloads and allows up to 1,000 rounds with an estimated USD 150 limit. The <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/agent_all_llm3.yaml">self-hosted llm3 alternative</a> uses <code>runs_all_llm3</code> and needs a model URL in the controller profile or <code>DP800_MODEL_URL</code>.</p>
         </article>
         <article id="trace" hidden>
           <h3>Trace a result back to its source.</h3>
           <p>Before handoff, export the pilot evidence on the controller. For a combined search, replace both occurrences of <code>runs</code> with your run directory. Inspect the cited papers, the settings they informed and the measured validation outcomes. Read the source passages to judge whether they apply to DP800.</p>
-          <pre data-label="Workstation · after B2"><code>python -m scripts.valency_trace --runs runs --arm B2 --out runs/valency_B2.md</code></pre>
+          <pre data-label="Controller · after B2"><code>python -m scripts.valency_trace --runs runs --arm B2 --out runs/valency_B2.md</code></pre>
           <p class="tip">Keep <code>runs/valency_B2.md</code> with the experiment records. The final handoff sends the ledger and selections to the worker. The paper trail stays on the controller.</p>
         </article>
         <article id="final" hidden>
           <h3>Freeze your choices before testing.</h3>
           <p>Once all trials and effort logs are complete, transfer the final ledger from the workstation. Skip this first command for a shared project tree. Keep the existing worker test records intact.</p>
-          <pre data-label="Workstation · separate trees only"><code>bash hpc/push_final.sh runs</code></pre>
+          <pre data-label="Controller · separate trees only"><code>bash hpc/push_final.sh runs</code></pre>
           <p>Evaluate the frozen checkpoints once on the seven held-out fields. Include only completed arms. This example assumes B0, B1 and B2 finished in <code>runs</code>. For a combined search, use its run directory in both commands with only B0 and B2.</p>
-          <pre data-label="HPC worker · final test"><code>sbatch --export=NIL hpc/final.sbatch runs B0 B1 B2</code></pre>
+          <pre data-label="HPC worker · final test"><code>bash hpc/submit.sh final runs B0 B1 B2</code></pre>
         </article>
       </div>
     </div>
@@ -675,8 +690,30 @@ all('.choices').forEach(group=>{
     });
   });
 });
+function bindMachine(code,highlight,resetCopy){
+  const input=get('machine');
+  const help={
+    controller:[get('role-help').textContent,get('role-tip').innerHTML],
+    worker:["Enter your Slurm resources and choose native Python or Apptainer. For Python, provide the full path to your virtual environment or load modules in hpc/.env.worker.",
+      "Settings stay in <code>hpc/.env.cluster</code>. If you need a new Apptainer image, submit the build separately with <code>bash hpc/submit.sh build</code>."],
+    shared:["Use this on a connected login node with direct access to sbatch and the same project files as the compute nodes. Configure both roles here, without SSH.",
+      "The wizard saves two local profiles. You can skip the split copy and the final ledger transfer. Keep the Slurm runner flag when submitting trials."],
+    manual:["Use this on the controller when you cannot submit over SSH. Configure a model endpoint only if using a self-hosted preset.",
+      "Use <code>--stage</code> and follow the <a href='https://github.com/Anton-Gladyshev/dp800-agent/blob/main/HPC.md#manual-handoff-for-pbs-lsf-or-restricted-ssh'>manual handoff guide</a>. Staging an agent trial can still use model credits."]
+  };
+  function choose(){
+    const role=input.value;
+    get('role-help').textContent=help[role][0];
+    get('role-tip').innerHTML=help[role][1];
+    code.textContent='python -m scripts.configure --role '+role+'\npython -m scripts.configure --check';
+    highlight();resetCopy();
+  }
+  input.addEventListener('change',choose);
+  window.addEventListener('pageshow',choose);
+}
+
 all('pre[data-label]').forEach(pre=>{
-  const code=pre.querySelector('code'),text=code.textContent;
+  const code=pre.querySelector('code');
   const frame=document.createElement('div'),bar=document.createElement('div');
   frame.className='shell';bar.className='shellbar';
   pre.before(frame);
@@ -687,12 +724,16 @@ all('pre[data-label]').forEach(pre=>{
     const group=document.createElement("div");group.className="commands";
     frame.before(group);group.append(frame,tip);
   }
-  code.innerHTML=code.innerHTML.replace(/^(git|cd|python3?|source|claude|bash|export|sbatch)(?= )/gm,'<span class="cmd">$1</span>').replace(/(^| )(--[\w-]+)/g,'$1<span class="arg">$2</span>');
+  function highlight(){code.innerHTML=code.innerHTML.replace(/^(git|cd|python3?|source|claude|bash|export|sbatch)(?= )/gm,'<span class="cmd">$1</span>').replace(/(^| )(--[\w-]+)/g,'$1<span class="arg">$2</span>');
+  }
+  highlight();
   const button=bar.querySelector('button');
   let reset;
+  if(pre.closest('#configure')) bindMachine(code,highlight,()=>{clearTimeout(reset);button.innerHTML=copyLabel});
+  const copyLabel=button.innerHTML;
   button.addEventListener('click',async()=>{
     let ok=false;
-    try{await navigator.clipboard.writeText(text);ok=true}catch{
+    try{await navigator.clipboard.writeText(code.textContent);ok=true}catch{
       const range=document.createRange(),selection=window.getSelection();
       range.selectNodeContents(code);
       selection.removeAllRanges();selection.addRange(range);

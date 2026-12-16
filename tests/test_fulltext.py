@@ -1,9 +1,15 @@
+import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from agent import fulltext
+from agent.llm import ClaudeCLI
 
 PAGES = {1: "Introduction to steel.", 3: "We train with Adam at a learning rate of 1e-4 and a batch\nsize of 8 for 200 epochs."}
 
@@ -50,27 +56,80 @@ class FullTextTest(unittest.TestCase):
         self.assertNotIn("full_text", out[1])
 
 
+class EndpointTest(unittest.TestCase):
+    def invoke(self, llm):
+        out = {"type": "result", "subtype": "success", "result": "{}", "structured_output": {"ok": True},
+               "total_cost_usd": 0.8, "usage": {"input_tokens": 10}}
+        with patch("agent.llm.subprocess.run", return_value=subprocess.CompletedProcess([], 0, json.dumps(out))) as run:
+            result = llm.run("x", "llm3", schema={"type": "object"})
+        run.assert_called_once()
+        self.assertIsNone(result.error)
+        self.assertEqual(result.cost_usd, 0.0)
+        self.assertNotIn("--max-budget-usd", run.call_args.args[0])
+        return run.call_args.kwargs["env"]
+
+    def test_literal_url_and_token_env(self):
+        url = "https://model.example.org/api"
+        with patch.dict(os.environ, {"MODEL_TOKEN": "mock", "ANTHROPIC_API_KEY": "unused"}, clear=True):
+            env = self.invoke(ClaudeCLI(max_budget_usd_per_call=1.0,
+                                        endpoint={"base_url": url, "token_env": "MODEL_TOKEN", "free": True}))
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], url)
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "mock")
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+
+    def test_self_hosted_presets_resolve_url_from_environment(self):
+        url = "http://127.0.0.1:8080/model"
+        for name in ("agent_b2_llm3.yaml", "agent_all_llm3.yaml"):
+            config = yaml.safe_load((Path(__file__).resolve().parents[1] / "configs" / name).read_text())
+            endpoint = config["model_endpoint"]
+            with self.subTest(name=name), patch.dict(os.environ, {"DP800_MODEL_URL": url}, clear=True):
+                self.assertEqual(endpoint["base_url_env"], "DP800_MODEL_URL")
+                self.assertNotIn("base_url", endpoint)
+                llm = ClaudeCLI(config["cli"], config["literature_tools"], config["max_budget_usd_per_call"],
+                                timeout_s=config["cli_timeout_s"], endpoint=endpoint)
+                env = self.invoke(llm)
+                self.assertEqual(env["ANTHROPIC_BASE_URL"], url)
+                self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "none")
+                self.assertNotIn("base_url", endpoint)
+
+    def test_profile_used_only_for_matching_endpoint_and_environment_wins(self):
+        endpoint = {"base_url_env": "DP800_MODEL_URL", "free": True}
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {}, clear=True):
+            profile = Path(d) / ".env.controller"
+            profile.write_text("DP800_TRANSPORT=shared\nDP800_MODEL_URL=https://model.example.org\n")
+            with patch("agent.llm.CONTROLLER", profile):
+                self.assertEqual(ClaudeCLI().endpoint, {})
+                self.assertEqual(self.invoke(ClaudeCLI(endpoint=endpoint))["ANTHROPIC_BASE_URL"],
+                                 "https://model.example.org")
+                os.environ["DP800_MODEL_URL"] = "https://alternative.example.org"
+                self.assertEqual(self.invoke(ClaudeCLI(endpoint=endpoint))["ANTHROPIC_BASE_URL"],
+                                 os.environ["DP800_MODEL_URL"])
+
+    @patch("agent.llm.read_profile", side_effect=FileNotFoundError)
+    def test_missing_or_invalid_url_never_starts_cli_or_discloses_value(self, _read):
+        endpoint = {"base_url_env": "DP800_MODEL_URL", "base_url": "https://fallback.example.org", "free": True}
+        for value in (None, "", "  ", "bad-host", "https://", "ftp://invalid.example.org",
+                      "https://user:pass@invalid.example.org", "https://bad host", "https://[invalid",
+                      "https://invalid.example.org:private", "https://invalid.example.org/?key=private",
+                      "https://invalid.example.org/#secret", "https://invalid.example.org\n"):
+            env = {} if value is None else {"DP800_MODEL_URL": value}
+            with self.subTest(value=value), patch.dict(os.environ, env, clear=True), patch("agent.llm.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "DP800_MODEL_URL") as error:
+                    ClaudeCLI(endpoint=endpoint)
+                run.assert_not_called()
+                if value and value.strip():
+                    self.assertNotIn(value, str(error.exception))
+                self.assertNotIn("private", str(error.exception))
+
+    def test_invalid_endpoint_config_is_not_treated_as_default_backend(self):
+        for endpoint in ({"free": True}, {"base_url": ""}, {"base_url_env": ""}, {"base_url_env": None},
+                         {"base_url_env": "https://invalid.example.org"}):
+            with self.subTest(endpoint=endpoint), patch("agent.llm.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "model_endpoint.base_url") as error:
+                    ClaudeCLI(endpoint=endpoint)
+                self.assertNotIn("invalid.example.org", str(error.exception))
+                run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
-
-
-class EndpointTest(unittest.TestCase):
-    def test_self_hosted_endpoint_sets_env_and_records_no_spend(self):
-        import json
-        import subprocess
-        from agent.llm import ClaudeCLI
-        seen = {}
-
-        def fake_run(cmd, **kw):
-            seen["env"], seen["cmd"] = kw.get("env"), cmd
-            out = {"type": "result", "subtype": "success", "result": "{}", "structured_output": {"ok": True},
-                   "total_cost_usd": 0.8, "usage": {"input_tokens": 10}}
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
-
-        llm = ClaudeCLI(max_budget_usd_per_call=1.0,
-                        endpoint={"base_url": "https://llm.example.org", "token": "none", "free": True})
-        with patch("agent.llm.subprocess.run", side_effect=fake_run):
-            r = llm.run("x", "llm3", schema={"type": "object"})
-        self.assertEqual(seen["env"]["ANTHROPIC_BASE_URL"], "https://llm.example.org")
-        self.assertNotIn("--max-budget-usd", seen["cmd"])
-        self.assertEqual(r.cost_usd, 0.0)

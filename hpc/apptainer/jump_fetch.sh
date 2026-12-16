@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run only explicit fetch requests on the login host. JSON travels over stdin.
 set -euo pipefail
-source hpc/remote_env.sh
+source hpc/profile.sh controller
 req=${1//\\//}
 shift
 cap=5
@@ -23,4 +23,8 @@ if ! [[ "$cap" =~ ^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ && "${cap%%[eE]*}" =~ [
     echo "Specify a positive download budget in GB." >&2
     exit 2
 fi
+if [[ "${DP800_TRANSPORT:-}" == shared && -z "${DP800_HOST:-}${DP800_REMOTE:-}${DP800_JUMP:-}" ]]; then
+    exec bash hpc/receive_fetch.sh "$req" "$cap" "$dest" <"$req"
+fi
+source hpc/remote_env.sh
 dp800_remote bash hpc/receive_fetch.sh "$req" "$cap" "$dest" <"$req"

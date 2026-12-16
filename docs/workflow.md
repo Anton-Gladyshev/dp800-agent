@@ -2,9 +2,11 @@
 
 [Project and quick start](../README.md) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md)
 
-[Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [HU llm3](#self-hosted-model-server-hu-llm3) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
+[Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [Self-hosted llm3](#self-hosted-llm3) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
 
-Run commands from the repository root on a connected GPU machine with [worker](../requirements.txt) and [controller](../requirements-controller.txt) dependencies. For separate machines, follow the [HPC guide](../HPC.md) and keep the same `--runner` or `--stage` flags on training submissions and resumes.
+From the repository root, run `python -m scripts.configure` to [choose a machine role](../HPC.md#1-choose-a-setup). Run `python -m scripts.configure --check` on each machine to validate the local settings offline. The controller and worker load their own profiles automatically.
+
+The examples below show the underlying commands. For Slurm, add `--runner hpc/slurm_runner.sh` to training submissions and agent loops. For manual handoff use `--stage`. Keep the same runner flags on resume. Run data checks, validation panels and final evaluation on the worker.
 
 ## Run the combined search
 
@@ -15,7 +17,7 @@ Choose **one** profile. Both allow up to 1,000 iterations. Set a smaller limit b
 | Profile | Model choices | Run directory and limits |
 |---|---|---|
 | [Claude](../configs/agent_synth_all.yaml) | Opus for diagnosis, Valency searches and proposals. Sonnet for full text and figures. | `runs_synth_all` · USD 3 per invocation, USD 150 estimated total |
-| [HU llm3](../configs/agent_all_llm3.yaml) | llm3 for every step, including figures. Requires [HU network access](#self-hosted-model-server-hu-llm3). | `runs_all_llm3` · Zero recorded spend, so the USD setting does not stop the run |
+| [Self-hosted llm3](../configs/agent_all_llm3.yaml) | llm3 for every step, including figures. [Set the model URL](#self-hosted-llm3) on the controller. | `runs_all_llm3` · Zero recorded spend, so the USD setting does not stop the run |
 
 ### Prepare the shared starting recipe
 
@@ -32,7 +34,7 @@ python -m scripts.check_weights --check-config configs/line1_best.yaml
 
 ### Start a fresh run
 
-The following pairs **train models, invoke external services and enable downloads**. For Slurm, add `--runner hpc/slurm_runner.sh` to both commands in the chosen pair. The agent also requires a fetch runner with either `--runner` or `--stage` because both profiles use `weight_policy: discovery`. With the [SSH setup](../HPC.md), append `--fetch-runner hpc/icesheet/jump_fetch.sh` to the agent command. Local execution uses the built-in fetcher. The download allowance is 8 GB per fetch, shared across weights and datasets.
+The following pairs **train models, invoke external services and enable downloads**. For Slurm, add `--runner hpc/slurm_runner.sh` to both commands in the chosen pair. The agent also requires a fetch runner with either `--runner` or `--stage` because both profiles use `weight_policy: discovery`. With the [SSH or shared Slurm setup](../HPC.md), append `--fetch-runner hpc/apptainer/jump_fetch.sh` to the agent command. Local execution uses the built-in fetcher. The download allowance is 8 GB per fetch, shared across weights and datasets.
 
 **Claude**
 
@@ -41,7 +43,7 @@ python -m scripts.trial --config configs/line1_best.yaml --runs runs_synth_all -
 python -m agent.loop --agent-config configs/agent_synth_all.yaml
 ```
 
-**HU llm3**
+**Self-hosted llm3** · [Configure `DP800_MODEL_URL`](#self-hosted-llm3) first.
 
 ```bash
 python -m scripts.trial --config configs/line1_best.yaml --runs runs_all_llm3 --arm B0 --tag baseline
@@ -52,7 +54,7 @@ python -m agent.loop --agent-config configs/agent_all_llm3.yaml
 
 The [controller](../agent/loop.py) searches Valency for papers and resources each iteration. It prioritizes up to two open questions in the next paper search. A separate search for synthesis methods runs on iterations **1, 4, 7, …** after successful refreshes. Only the earlier [data-only profiles](#study-synthetic-training-data) use open questions to trigger an early synthesis search.
 
-The controller attempts full-text extraction for up to three papers per round and figure reading for up to three synthesis papers per refresh. [Audit the source of each change](#audit-one-proposal) and review [resource eligibility](#explore-resources-separately). Use this trace for Claude, replacing both directory names with `runs_all_llm3` for HU.
+The controller attempts full-text extraction for up to three papers per round and figure reading for up to three synthesis papers per refresh. [Audit the source of each change](#audit-one-proposal) and review [resource eligibility](#explore-resources-separately). Use this trace for Claude, replacing both directory names with `runs_all_llm3` for llm3.
 
 ```bash
 python -m scripts.valency_trace --runs runs_synth_all --arm B2 --out runs_synth_all/valency_B2.md
@@ -153,16 +155,24 @@ Use one controller per arm. For longer runs, set the common `iterations` limit i
 4. Review [parameter sources](../agent/provenance.py) for each change, including individual synthetic settings. Permitted sources are an eligible card, `dp800_stats` or `assumption`. Literature proposals must cite a current paper or route card and ground at least one change in a card. B2-noLit retains diagnosis and excludes retrieval.
 5. Compare the observed target change with the acceptance decision. A trial can recover more small islands and still miss the overall selection threshold. Failed jobs leave the hypothesis untested.
 
-### Self-hosted model server (HU llm3)
+### Self-hosted llm3
 
-The [HU combined search](../configs/agent_all_llm3.yaml) and [HU comparison pilot](../configs/agent_b2_llm3.yaml) use Claude Code with an Anthropic Messages-compatible endpoint. The controller needs access to the HU network or VPN. Check availability from the controller with `curl https://llm3-compute.cms.hu-berlin.de/v1/models`.
+The [combined search](../configs/agent_all_llm3.yaml) and [comparison pilot](../configs/agent_b2_llm3.yaml) use Claude Code with an Anthropic Messages-compatible server. Enter its base URL during controller setup. To override that setting for one shell session, export `DP800_MODEL_URL` before starting or resuming the agent. Replace the example URL with your own.
+
+```bash
+export DP800_MODEL_URL=https://model.example.org
+```
+
+In PowerShell use `$env:DP800_MODEL_URL = "https://model.example.org"`. Keep server addresses and credentials out of tracked files. Both profiles use these settings.
 
 ```yaml
 models: {diagnose: llm3, literature: llm3, fulltext: llm3, propose: llm3}
-model_endpoint: {base_url: "https://llm3-compute.cms.hu-berlin.de", token: none, free: true}
+model_endpoint: {base_url_env: DP800_MODEL_URL, token: none, free: true}
 ```
 
-For the comparison pilot, use a fresh run root with its own B0 and cache, then run `python -m agent.loop --agent-config configs/agent_b2_llm3.yaml`. Give B2-noLit the same endpoint and models. For private tokens, replace `token` with `token_env` naming an environment variable. Claude Code receives the endpoint and token through its subprocess environment. With `free: true`, the ledger records zero cost and retains token counts. The CLI receives no per-call USD limit.
+If authentication is required, replace `token: none` with `token_env: DP800_MODEL_TOKEN` and provide the token through the controller environment. With `free: true`, the ledger records zero spend and retains token counts. The CLI applies no per-call USD limit.
+
+For a new pilot, prepare a separate run root with its own B0 and cache, then run `python -m agent.loop --agent-config configs/agent_b2_llm3.yaml` with your usual runner flags. Give B2-noLit the same endpoint and models. For an ongoing study, keep the same server, model names and run directories when you [migrate local settings](../HPC.md#migrate-an-existing-setup).
 
 ## Explore resources separately
 
@@ -228,7 +238,7 @@ Unique configurations show which options each arm explored. A single B2 versus B
 
 ## Freeze decisions and evaluate once
 
-Finish all trials and effort logs first. For separate directories, complete the [HPC handoff](../HPC.md) before evaluation. On the host with the saved checkpoints, include **only completed arms** and use the correct run root. For a combined or data-only study, substitute its directory in both commands, choose a distinct report directory and use `--arms B0 B2`.
+Finish all trials and effort logs first. For Slurm, follow the [HPC handoff and final submission](../HPC.md#4-finish-on-the-hpc). For an existing GPU allocation, run the commands below where the saved checkpoints live. Include **only completed arms** and use the correct run root. For a combined or data-only study, substitute its directory in both commands, choose a distinct report directory and use `--arms B0 B2`.
 
 ```bash
 python -m scripts.final_eval --runs runs --arms B0 B1 B2 B3 B2-noLit

@@ -1,6 +1,10 @@
 #!/bin/bash
 # Called by --runner. No SSH variables means a shared-filesystem submission.
 set -euo pipefail
+source hpc/profile.sh controller
+if [[ "${DP800_TRANSPORT:-}" == manual ]]; then
+    echo "Manual profile selected. Use --stage for file handoff." >&2; exit 2
+fi
 req=${1//\\//}
 if ! [[ "$req" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/request\.json$ ]]; then
     echo "Expected a relative RUNS/ARM/TAG/request.json path under the project root." >&2

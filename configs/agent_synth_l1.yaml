@@ -3,7 +3,7 @@
 # simulates dual-phase ferrite/martensite micrographs (synthesis-route cards S1, S2, ...). The agent then sets
 # the `synthetic` key (seg/synth.py) and must cite an S card. Line 1 (agent_b2.yaml) changes the recipe instead.
 arm: B2
-base_config: configs/line1_best.yaml  # line 1 best recipe (runs5 it26), Meng 2026-12-16
+base_config: configs/line1_best.yaml  # line 1 best recipe (runs5 it26)
 runs: runs_synth_l1
 iterations: 100  # continuous: stop with runs_synth/B2/STOP or the USD cap
 literature: true

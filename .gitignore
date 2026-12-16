@@ -11,3 +11,5 @@ slurm-*.out
 .DS_Store
 literature_data/
 literature_cache/
+hold_*.out
+*.sif

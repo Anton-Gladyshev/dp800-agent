@@ -18,7 +18,7 @@ fetch_resources: true # remote runs need a fetch runner. Otherwise they retain m
 fetch_datasets: false # external datasets are never included in the DP800 split
 resource_dir: data/external
 resource_max_gb: 5
-fetch_runner: null     # remote worker: hpc/icesheet/jump_fetch.cmd or .sh (or pass --fetch-runner)
+fetch_runner: null     # remote worker: hpc/apptainer/jump_fetch.cmd or .sh (or pass --fetch-runner)
 fulltext: true          # read the open-access text of the top verified papers each iteration
 fulltext_max_papers: 3
 fulltext_cache: literature_cache/paper_cards

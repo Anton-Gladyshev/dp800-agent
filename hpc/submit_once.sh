@@ -9,5 +9,5 @@ if ! mkdir "$dir/submitted" 2>/dev/null; then
     echo "An earlier job may be queued or running. Check squeue and $dir/submission.log. Resume after it finishes." >&2
     exit 1
 fi
-sbatch --wait --export=NIL --output="$dir/slurm-%j.out" hpc/train.sbatch "$req" 2>&1 | tee "$dir/submission.log"
+bash hpc/submit.sh train "$req" 2>&1 | tee "$dir/submission.log"
 test -s "$dir/summary.json"

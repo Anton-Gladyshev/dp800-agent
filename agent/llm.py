@@ -9,13 +9,15 @@ MockLLM returns canned JSON for offline smoke tests.
 from __future__ import annotations
 
 import json
-import os
 import math
+import os
 import re
 import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
+
+from scripts.configure import CONTROLLER, read_profile, validate_model_url
 
 from . import evidence, structured
 
@@ -46,15 +48,38 @@ def _extract_json(text: str, schema: dict | None = None) -> dict | None:
     return structured.extract(text, schema)
 
 
+def _resolve_endpoint(endpoint: dict | None) -> dict:
+    """Resolve once before any CLI calls. Only an absent endpoint selects the default backend."""
+    if endpoint is None:
+        return {}
+    if not isinstance(endpoint, dict):
+        raise ValueError("model_endpoint must be a mapping.")
+    source = "model_endpoint.base_url"
+    value = endpoint.get("base_url")
+    if "base_url_env" in endpoint:
+        source = endpoint["base_url_env"]
+        if not isinstance(source, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", source):
+            raise ValueError("model_endpoint.base_url_env must name an environment variable.")
+        value = os.environ.get(source)
+        if source == "DP800_MODEL_URL" and value is None:
+            try:
+                value = read_profile(CONTROLLER).get(source)
+            except FileNotFoundError:
+                pass
+    if not validate_model_url(value):
+        raise ValueError(f"Set {source} to a valid HTTP(S) model server URL without credentials, query or fragment.")
+    return {**endpoint, "base_url": value}
+
+
 class ClaudeCLI:
     def __init__(self, cli: str = "claude", literature_tools: list[str] | None = None,
                  max_budget_usd_per_call: float | None = None, timeout_s: int = 900,
                  endpoint: dict | None = None, repairs: int | None = None):
         """endpoint: optional self-hosted Anthropic-compatible model server, e.g.
-        {"base_url": "https://llm3-compute.cms.hu-berlin.de", "token": "none", "free": true}.
+        {"base_url_env": "DP800_MODEL_URL", "token": "none", "free": true}.
         Claude Code then talks to that server, keeps the Valency MCP tools, and records no spend."""
         self.cli = cli
-        self.endpoint = endpoint or {}
+        self.endpoint = _resolve_endpoint(endpoint)
         self.literature_tools = ["mcp__plugin_valency_valency"] if literature_tools is None else literature_tools
         self.max_budget = max_budget_usd_per_call
         self.timeout = timeout_s

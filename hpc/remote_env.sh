@@ -1,4 +1,5 @@
 # Shared direct and two-hop SSH transport for training, optional downloads and handoff.
+source hpc/profile.sh controller
 : "${DP800_HOST:?Set DP800_HOST to your SSH alias}"
 : "${DP800_REMOTE:?Set DP800_REMOTE to the absolute path of the project on the HPC}"
 host_re='^[A-Za-z0-9_][@A-Za-z0-9_.-]*$'

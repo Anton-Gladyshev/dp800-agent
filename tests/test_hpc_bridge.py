@@ -22,7 +22,7 @@ class BridgeTests(unittest.TestCase):
         self.bin.mkdir()
         for d in (self.client, self.worker):
             shutil.copytree(HPC, d / "hpc", ignore=shutil.ignore_patterns(".env*", "__pycache__"))
-        for name in "bash cat cmp dirname ln mkdir mktemp mv rm tar tee touch".split():
+        for name in "bash cat cmp dirname grep ln mkdir mktemp mv rm tail tar tee touch".split():
             (self.bin / name).symlink_to(shutil.which(name))
         (self.bin / "python").symlink_to(sys.executable)
         self.env = dict(PATH=str(self.bin), HOME=str(self.root), DP800_REMOTE=str(self.worker),
@@ -70,20 +70,20 @@ echo '[]'
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
 
-    def exercise(self, jump):
-        if jump:
+    def exercise(self, jump, profile=False):
+        if jump and not profile:
             self.env["DP800_JUMP"] = "jump"
         req = self.arm / "it01/request.json"
         req.parent.mkdir()
         req.write_text(json.dumps(dict(arm="B2", tag="it01", data_signature="split", fingerprint="abc")))
-        runner = "icesheet/jump_runner.sh" if jump else "slurm_runner.sh"
+        runner = "apptainer/jump_runner.sh" if jump else "slurm_runner.sh"
         for _ in range(2):
             self.invoke(runner, r"runs\B2\it01\request.json")
             self.assertEqual(json.loads(req.with_name("summary.json").read_text())["status"], "ok")
         self.assertEqual((self.root / "jobs").read_text(), "job\n")
         fetch = self.arm / "fetch_it01.json"
         fetch.write_text('[{"sources":[]}]')
-        output = self.invoke("icesheet/jump_fetch.sh", r"runs\B2\fetch_it01.json", "--max-gb", "0.025",
+        output = self.invoke("apptainer/jump_fetch.sh", r"runs\B2\fetch_it01.json", "--max-gb", "0.025",
                              "--resource-dir", r"assets\models")
         self.assertEqual(json.loads(output), [])
         self.assertEqual((self.root / "options").read_text(), "assets/models 0.025")
@@ -128,11 +128,110 @@ echo '[]'
     def test_no_fetch_without_remote_or_with_invalid_paths(self):
         (self.arm / "fetch_it01.json").write_text("[]")
         for bad in ("../private", "/tmp/other", "data/../assets"):
-            self.invoke("icesheet/jump_fetch.sh", "runs/B2/fetch_it01.json",
+            self.invoke("apptainer/jump_fetch.sh", "runs/B2/fetch_it01.json",
                         "--resource-dir", bad, success=False)
         del self.env["DP800_HOST"]
-        self.invoke("icesheet/jump_fetch.sh", "runs/B2/fetch_it01.json", success=False)
+        self.invoke("apptainer/jump_fetch.sh", "runs/B2/fetch_it01.json", success=False)
         self.assertFalse((self.root / "route").exists())
+
+    def test_controller_profile_routes_jobs_and_handoff(self):
+        for key in ("DP800_HOST", "DP800_REMOTE"):
+            del self.env[key]
+        (self.client / "hpc/.env.controller").write_text(
+            "DP800_TRANSPORT=ssh\nDP800_HOST=worker\nDP800_JUMP=jump\n"
+            f"DP800_REMOTE={self.worker}\nDP800_MODEL_URL=https://model.example.org\n")
+        self.exercise(True, profile=True)
+
+    def test_scheduler_profile_and_build_resources(self):
+        self.stub("sbatch", 'printf "%s\\n" "$@"')
+        (self.client / "hpc/.env.cluster").write_text(
+            "DP800_RUNTIME=apptainer\nDP800_SLURM_PARTITION=accelerated\nDP800_SLURM_ACCOUNT=research\n"
+            "DP800_SLURM_CPUS=6\nDP800_SLURM_GRES=gpu:1\nDP800_SLURM_TIME=03:00:00\nDP800_SLURM_MEM=32G\n")
+        flags = self.invoke("submit.sh", "train", "runs/B0/baseline/request.json").splitlines()
+        self.assertIn("--gres=gpu:1", flags)
+        self.assertIn("--partition=accelerated", flags)
+        self.assertIn("--wait", flags)
+        self.assertIn("--export=NIL", flags)
+        self.assertEqual(flags[-2:], ["hpc/train.sbatch", "runs/B0/baseline/request.json"])
+        for kind in ("final", "panels", "smoke"):
+            flags = self.invoke("submit.sh", kind, "runs").splitlines()
+            for item in ("--account=research", "--cpus-per-task=6", "--mem=32G", "--time=03:00:00"):
+                self.assertIn(item, flags)
+            self.assertEqual(flags[-2:], [f"hpc/{kind}.sbatch", "runs"])
+        self.env["DP800_SLURM_PARTITION"] = "build"
+        self.assertEqual(self.invoke("submit.sh", "build").splitlines(),
+                         ["--export=NIL", "--partition=build", "--account=research", "hpc/apptainer/build.sbatch"])
+
+    def test_shared_profile_never_uses_ssh(self):
+        for key in ("DP800_HOST", "DP800_REMOTE"):
+            del self.env[key]
+        (self.client / "hpc/.env.controller").write_text("DP800_TRANSPORT=shared\n")
+        (self.client / "hpc/.env.cluster").write_text("DP800_RUNTIME=python\n")
+        self.stub("sbatch", 'echo job >> "$HOME/jobs"; echo "{}" > runs/B2/it01/summary.json')
+        self.stub("python3", 'cat "$8" > "$HOME/fetch_request"; echo "[]"')
+        (self.arm / "it01").mkdir()
+        (self.arm / "it01/request.json").write_text("{}")
+        self.invoke("slurm_runner.sh", "runs/B2/it01/request.json")
+        self.assertEqual((self.root / "jobs").read_text(), "job\n")
+        (self.arm / "fetch.json").write_text('{"sources":[]}')
+        self.invoke("apptainer/jump_fetch.sh", "runs/B2/fetch.json")
+        self.assertEqual((self.root / "fetch_request").read_text(), '{"sources":[]}')
+        self.assertFalse((self.root / "route").exists())
+
+    def test_manual_profile_and_bad_settings_cannot_submit(self):
+        for text in ("DP800_TRANSPORT=manual\n", "DP800_TRANSPORT=ssh\nBAD=$(touch touched)\n"):
+            (self.client / "hpc/.env.controller").write_text(text)
+            self.invoke("slurm_runner.sh", "runs/B2/it01/request.json", success=False)
+        self.assertFalse((self.root / "route").exists())
+        self.assertFalse((self.client / "touched").exists())
+
+    def test_worker_runtime_from_profile(self):
+        config = self.client / "hpc/.env.cluster"
+        venv = self.root / "venv/bin"
+        venv.mkdir(parents=True)
+        (venv / "activate").write_text("python() { echo activated; }\n")
+        config.write_text(f"DP800_RUNTIME=python\nDP800_VENV={venv.parent}\n")
+        self.assertEqual(self.invoke("worker_env.sh").strip(), "activated")
+        config.write_text("DP800_RUNTIME=apptainer\n")
+        self.invoke("worker_env.sh", success=False)
+        image = self.client / "data/containers/dp800-cu118.sif"
+        image.parent.mkdir(parents=True)
+        image.touch()
+        self.stub("apptainer", 'printf "%s\\n" "$@"')
+        args = self.invoke("worker_env.sh").splitlines()
+        self.assertEqual(args[:6], ["exec", "--nv", "-B", str(self.client), str(image), "python"])
+
+    def test_hold_runner_immediate_job_uses_local_paths(self):
+        # A fake srun executes the job-step wrapper with a stub worker and no GPU.
+        for command in ("cp", "sort", "awk"):
+            (self.bin / command).symlink_to(shutil.which(command))
+        self.stub("squeue", "exit 0")
+        self.stub("rsync", "exit 0")
+        self.stub("srun", """
+printf '%s\\n' "$@" > "$HOME/step"
+while [[ "$1" != bash ]]; do shift; done
+exec "$@"
+""")
+        self.stub("fake-worker", """
+[[ "$PWD" == "$DP800_HOLD_WORKER" && "$1" == -m && "$2" == scripts.worker ]]
+[[ "$DP800_REQUIRE_CUDA" == 1 && "$DP800_RESOURCE_DIR" == "$PWD/data/external" ]]
+cp "$3" "$(dirname "$3")/summary.json"
+""")
+        held = self.root / "shared project"
+        (held / "data").mkdir(parents=True)
+        (held / "data/split.json").write_text("{}")
+        self.env.update(USER="user", DP800_HOLD_WORKER=str(held),
+                        DP800_HOLD_PYTHON=str(self.bin / "fake-worker"),
+                        DP800_L40_PARTITION="overflow", DP800_HOLD_GRES="gpu:2")
+        request = self.arm / "it01/request.json"
+        request.parent.mkdir()
+        request.write_text(json.dumps(dict(arm="B2", tag="it01", data_signature="split",
+                                           fingerprint="abc", status="ok")))
+        self.invoke("hold/hold_runner.sh", "runs/B2/it01/request.json")
+        self.assertEqual(request.read_bytes(), request.with_name("summary.json").read_bytes())
+        self.assertFalse((self.root / "route").exists())
+        self.assertEqual((self.root / "step").read_text().splitlines()[:3],
+                         ["-p", "overflow", "--gres=gpu:2"])
 
     def test_worker_site_overrides_survive_isolated_environment(self):
         (self.worker / "hpc/.env.worker").write_text(

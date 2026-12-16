@@ -1,10 +1,16 @@
 # Agent: Become HUMAN · Transfer notes
 
-## 2026-12-16 · Lines merged: fully open runs from the line 1 recipe
+## Portable cluster setup
 
-- Line 1 is merged into line 2. The Claude line 1 runs (runs5, runs5c) are stopped, and their best recipe is `configs/line1_best.yaml`.
-- New fully open configs start from that recipe and use everything the workflow offers, with provenance and open questions enforced: `configs/agent_synth_all.yaml` (Claude, $150 cap) and `configs/agent_all_llm3.yaml` (free llm3, continuous, reads figures itself). The free llm3 line 1 runs (runs4, runs4c) keep running.
-- The data-only line 2 on the line 1 recipe (`configs/agent_synth_l1.yaml`, runs_synth_l1) ran 3 rounds against a baseline of 0.8772: 0.8770, 0.8768 and 0.8766. Synthetic data alone did not raise mIoU, though fraction MAE fell from 1.35 to 1.25 pp in round 2.
+Run `python -m scripts.configure` from the repository root to choose an SSH controller, worker, shared checkout or manual handoff. The setup saves site details in Git-ignored local profiles. Check each machine offline with `python -m scripts.configure --check`.
+
+For ongoing studies, [migrate your existing settings](HPC.md#migrate-an-existing-setup) before changing launchers. Preserve the same run paths and model names. The [Slurm helper](HPC.md#2-configure-the-scheduler) applies the worker profile to builds, smoke checks, validation panels and final evaluation. Both self-hosted llm3 configurations read `DP800_MODEL_URL` from the controller.
+
+## 2026-12-16 · Combined search from the line 1 recipe
+
+- The Claude line 1 runs (`runs5`, `runs5c`) ended with the best recipe saved in `configs/line1_best.yaml`.
+- Both combined searches start from that recipe and track the source of each change and open questions for Valency. The Claude profile (`configs/agent_synth_all.yaml`) has a USD 150 estimated limit. The self-hosted profile (`configs/agent_all_llm3.yaml`) uses llm3 for every step, including figures. The llm3 line 1 runs (`runs4`, `runs4c`) were ongoing at the time of this update.
+- The data-only study (`configs/agent_synth_l1.yaml`, `runs_synth_l1`) recorded validation mIoU of 0.8770, 0.8768 and 0.8766 over three rounds against a baseline of 0.8772. Synthetic data alone did not raise mIoU. Fraction MAE fell from 1.35 to 1.25 percentage points in round 2.
 
 ## 2026-12-16 · Every decision traceable to Valency
 
@@ -24,7 +30,7 @@ Two ideas from the matextract book (https://matextract.pub, MIT licence), reimpl
 
 Line 2 now trains on line 1's best recipe instead of B0 (`configs/line1_best.yaml`, runs5 B2 it26). Its B0 baseline in `runs_synth_l1` is that recipe without synthetic data. The earlier B0-recipe line 2 run (`runs_synth`, 6 iterations, no gain over B0) is kept for reference.
 
-HPC GPUs: `hpc/hu_hold/hold_runner.sh` runs a trial on a free GPU of a running `hold-*` job (`srun --overlap`). If none is free, it uses an L40S that is free right now, and otherwise falls back to the icesheet worker. `DP800_HOLD_PRIORITY` / `DP800_HOLD_RESERVED` keep a held GPU for line 2. `hpc/hu_hold/hold_gpu.sbatch` is a generic hold job.
+The [held GPU runner](HPC.md#optional-held-gpu-jobs) tries a free slot in a running `hold-*` job, an immediate GPU allocation and then the SSH worker. `DP800_HOLD_PRIORITY` and `DP800_HOLD_RESERVED` can reserve slots for a specific run.
 
 ## 2026-12-16 · External and synthetic training data (HPC login-node controller)
 
@@ -42,7 +48,7 @@ Literature arms can now add data to TRAINING only. Validation and test stay DP80
 
 ## 2026-12-15 · Valency-guided experiments and offline HPC execution
 
-This update includes the expanded Valency and DataCite search from `68cec62` and continuous runs and attribution from `96e06a7`. Start in a fresh run directory with the same code on the controller and worker. The settings and research history have changed.
+This update expanded Valency and DataCite search and added continuous runs and attribution. It changed the research history format and required a fresh run directory with the same code on the controller and worker.
 
 - B2 and B3 keep mandatory Valency paper citations. The agent records method limitations and compares predicted effects with validation results. B2-noLit shares their fixed weight inventory.
 - The default rule requires an mIoU gain above 0.003 and caps the increase in martensite fraction MAE at 0.25 percentage points versus B0 and the current selection. Confirm these pilot settings before B0.
@@ -61,7 +67,7 @@ This revision keeps the existing DP800 experiment design and adds a workstation-
 - A shared acceptance rule and model selector keep the reported validation score paired with the tested checkpoint. Every seed saves its weights. Final assessment uses those files directly.
 - B2 and B2-noLit both diagnose errors. B2 and B3 require verified references from successful Valency responses. The comparison logs cited papers, attempted changes, cost and outcomes.
 - The default configuration uses no downloaded weights and three pilot iterations per agent arm. Slurm templates and a scheduler-independent file handoff are included. Cluster account and environment details remain site-specific.
-- The report includes all architecture candidates, validation panels, per-phase metrics, phase-fraction errors and research costs. The optional validation panels are produced separately using the command in the README.
+- The report includes all architecture candidates, per-phase metrics, phase-fraction errors and research costs. Generate optional validation panels using the [worker job](HPC.md#3-submit-from-the-controller).
 
 The archive contains source, configuration, scripts, documentation and tests. It excludes data, credentials, weights, environment packages, caches, logs and benchmark results. No result here establishes that a particular architecture performs best on DP800.
 
@@ -69,7 +75,7 @@ The archive contains source, configuration, scripts, documentation and tests. It
 
 - `scripts/find_data.py` adds a Valency-driven search for public data and pretrained weights: a materials-science filtered search and the citation graph of the dataset paper, then link following to GitHub and Zenodo, license checks and opt-in downloads of openly licensed sources only.
 - The literature prompt asks for at least one `cond-mat.mtrl-sci` search per query and a citation lookup, so agent arms see more materials-science papers.
-- `hpc/icesheet/` holds a CUDA 11.8 Apptainer definition for V100 nodes, its build job, a containerised worker environment, a training header with `--gres-flags=disable-binding`, and a jump-host runner that also works from Windows.
+- `hpc/apptainer/` holds a CUDA 11.8 Apptainer definition for V100 nodes, its build job, a containerised worker environment, a training header with `--gres-flags=disable-binding`, and a jump-host runner that also works from Windows.
 - HPC.md documents the Windows controller (`PYTHONUTF8=1`, Git Bash runner), CRLF pitfalls, parallel agent controllers and recovery from a cancelled job.
 
 ## 2026-12-15: data and weights as an agent step
@@ -77,5 +83,5 @@ The archive contains source, configuration, scripts, documentation and tests. It
 - The resource step (`agent/resources.py`) runs in every iteration of the literature arms: Valency search with a materials filter and the citation graph, link following, open-license fetch on the worker, and R IDs the proposal can cite.
 - MicroNet encoder weights load from a local copy (`seg/weights.py`, `DP800_MICRONET_DIR`), so offline compute nodes can use them; `model.encoder_weights` accepts `micronet` and `image-micronet`.
 - Evidence verification accepts OpenAlex and Valency paper IDs returned by the citation graph.
-- Figshare sources are resolved; `hpc/icesheet/jump_fetch.*` downloads on the worker login node; the worker environment caches ImageNet weights.
+- The `hpc/apptainer/jump_fetch.*` helpers download resolved Figshare sources on the worker login node. The worker environment caches ImageNet weights.
 - The agent YAML files enable `allow_pretrained_changes` and, for B2 and B3, `resources`.

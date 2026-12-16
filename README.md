@@ -19,12 +19,12 @@ Can a paper help a model find tiny islands of martensite? The agent searches the
 The [combined Valency search](docs/workflow.md#run-the-combined-search) starts from the [best line 1 recipe](configs/line1_best.yaml). The agent can test architectures, weights, training settings and data, including synthetic images informed by published figures.
 
 <details>
-<summary>Compare the long-running Claude and HU llm3 configurations</summary>
+<summary>Compare the long-running Claude and self-hosted llm3 configurations</summary>
 
 | Controller | Configuration | Run directory |
 |---|---|---|
 | Claude · USD 150 estimated limit | [Opus and Sonnet](configs/agent_synth_all.yaml) | `runs_synth_all` |
-| HU llm3 · HU network or VPN | [llm3 including figure reading](configs/agent_all_llm3.yaml) | `runs_all_llm3` |
+| Self-hosted llm3 · [Set `DP800_MODEL_URL`](docs/workflow.md#self-hosted-llm3) | [llm3 including figure reading](configs/agent_all_llm3.yaml) | `runs_all_llm3` |
 
 Both allow up to 1,000 iterations. Each changed setting records its source, and at least one must cite a Valency record. The earlier [data-only study](configs/agent_synth_l1.yaml) is a separate comparison.
 
@@ -32,21 +32,25 @@ Both allow up to 1,000 iterations. Each changed setting records its source, and 
 
 ## Quick start on Slurm
 
-Run a **three-round pilot** from the standard U-Net baseline. Use the same code revision and relative paths on both machines.
+Run a **three-round pilot** from the standard U-Net baseline. The example uses an SSH workstation and a cluster with a Python environment. For [shared checkouts, Apptainer, Windows or manual handoff](HPC.md), choose the matching setup in the HPC guide.
 
 | Machine | What runs there |
 |---|---|
 | Workstation · controller | Claude Code, Valency sign-in, SSH submissions and the experiment log |
 | Cluster · worker | DP800 images, GPU training, checkpoints and final evaluation |
 
-Use Python 3.10–3.12 and Bash. See the [Windows and jump host setup](HPC.md#windows-controller-with-a-jump-host-and-apptainer-workers) for PowerShell.
+Use Python 3.10–3.12 and Bash. Clone the repository and run the interactive setup **on each machine**. Setup uses only the Python standard library.
 
 ```bash
 git clone https://github.com/Anton-Gladyshev/dp800-agent.git dp800_agent
 cd dp800_agent
 python3 -m venv .venv
 source .venv/bin/activate
+python -m scripts.configure
+python -m scripts.configure --check
 ```
+
+Choose **controller** on the workstation and enter the SSH alias and absolute project path. Choose **worker** on the cluster and enter your Slurm settings and virtual environment path. The tools load these local settings automatically. The check works offline and submits no jobs.
 
 ### 1. Prepare the split
 
@@ -84,11 +88,9 @@ claude mcp list
 
 ### 3. Submit the baseline and agent trials
 
-[Configure Slurm](HPC.md#2-configure-the-scheduler) first. On the workstation, replace the SSH alias and cluster path below. **These commands submit GPU jobs. The Valency check and B2 agent can incur Claude charges.**
+Run these commands **on the workstation**. They submit GPU jobs. The Valency check and B2 agent can incur Claude charges.
 
 ```bash
-export DP800_HOST=my-cluster
-export DP800_REMOTE=/scratch/mygroup/dp800_agent
 python -m scripts.check_valency
 python -m scripts.trial --config configs/b0.yaml --arm B0 --tag baseline --runner hpc/slurm_runner.sh
 python -m agent.loop --agent-config configs/agent_b2.yaml --runner hpc/slurm_runner.sh

@@ -1,4 +1,4 @@
-# All-in Claude run, line 2 opened up (Meng 2026-12-16): Claude uses everything the workflow offers, all grounded in Valency:
+# All-in Claude run, line 2 opened up: Claude uses everything the workflow offers, all grounded in Valency:
 # recipe and architecture changes from papers, open external datasets, newly discovered weights, full-text values,
 # Valency route finding for synthetic data, and figure reading. Starts from line 1's best
 # recipe. Every changed parameter names its source (Valency card, dp800_stats or assumption); unanswered values
@@ -14,7 +14,7 @@ cli: claude
 literature_tools: [mcp__plugin_valency_valency]
 literature_max_turns: 20
 max_budget_usd_per_call: 3.0
-max_total_usd: 150          # Meng 2026-12-16: $150 of the remaining API credit
+max_total_usd: 150          # Estimated run budget in USD
 allow_pretrained_changes: true
 weight_policy: discovery
 resources: true
