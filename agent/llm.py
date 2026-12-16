@@ -17,7 +17,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
-from . import evidence
+from . import evidence, structured
 
 NO_MATCHING_PAPER = "No card title and paper identifier matched the Valency responses."
 
@@ -39,33 +39,17 @@ class LLMResult:
     denied_tools: list[str] = field(default_factory=list)
     verified_cards: list[dict] = field(default_factory=list)
     retrievals: list[dict] = field(default_factory=list)
+    repairs: int = 0
 
 
-def _extract_json(text: str) -> dict | None:
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except Exception:
-        pass
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
-    if m:
-        try:
-            return json.loads(m.group(1))
-        except Exception:
-            pass
-    a, b = text.find("{"), text.rfind("}")
-    if a >= 0 and b > a:
-        try:
-            return json.loads(text[a:b + 1])
-        except Exception:
-            return None
-    return None
+def _extract_json(text: str, schema: dict | None = None) -> dict | None:
+    return structured.extract(text, schema)
 
 
 class ClaudeCLI:
     def __init__(self, cli: str = "claude", literature_tools: list[str] | None = None,
                  max_budget_usd_per_call: float | None = None, timeout_s: int = 900,
-                 endpoint: dict | None = None):
+                 endpoint: dict | None = None, repairs: int | None = None):
         """endpoint: optional self-hosted Anthropic-compatible model server, e.g.
         {"base_url": "https://llm3-compute.cms.hu-berlin.de", "token": "none", "free": true}.
         Claude Code then talks to that server, keeps the Valency MCP tools, and records no spend."""
@@ -74,10 +58,43 @@ class ClaudeCLI:
         self.literature_tools = ["mcp__plugin_valency_valency"] if literature_tools is None else literature_tools
         self.max_budget = max_budget_usd_per_call
         self.timeout = timeout_s
+        # Schema repair retries for tool-free steps. A self-hosted model gets more (it costs nothing and does
+        # not enforce --json-schema); a billed model rarely needs one.
+        self.repairs = (2 if self.endpoint.get("free") else 1) if repairs is None else repairs
 
     def run(self, prompt: str, model: str, system: str | None = None, schema: dict | None = None,
             use_literature_tools: bool = False, max_turns: int | None = None,
-            max_budget_usd: float | None = None) -> LLMResult:
+            max_budget_usd: float | None = None, images: list[str] | None = None) -> LLMResult:
+        """One call; for tool-free steps with a schema, validate the reply and send concrete errors back."""
+        r = self._once(prompt, model, system, schema, use_literature_tools, max_turns, max_budget_usd, images)
+        if use_literature_tools or not schema:
+            return r
+        total = r
+        for attempt in range(self.repairs):
+            errors = structured.conform(r.data, schema)[1] if isinstance(r.data, dict) else ["no JSON object found"]
+            if r.data is not None and not errors:
+                break
+            if r.error and r.error != "No JSON object in reply.":
+                break  # CLI or budget failure: never retry an unknown bill
+            left = None if max_budget_usd is None else max_budget_usd - total.cost_usd
+            if left is not None and left <= 0:
+                break
+            r = self._once(structured.repair_prompt(prompt, r.text, errors, schema), model, system, schema,
+                           False, max_turns, left, images)
+            for k in ("cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+                      "seconds", "num_turns"):
+                setattr(r, k, getattr(r, k) + getattr(total, k))
+            r.repairs = attempt + 1
+            total = r
+        if isinstance(total.data, dict):
+            # Remaining schema problems are left to the caller's own checks (e.g. an invalid proposal is
+            # recorded as such) rather than ending the run.
+            total.data = structured.conform(total.data, schema)[0]
+        return total
+
+    def _once(self, prompt, model, system, schema, use_literature_tools, max_turns, max_budget_usd,
+              images) -> LLMResult:
+
         free = bool(self.endpoint.get("free"))
         limits = [] if free else [n for n in (max_budget_usd, self.max_budget) if n is not None]
         if any(n <= 0 or not math.isfinite(n) for n in limits):
@@ -100,6 +117,11 @@ class ClaudeCLI:
                     "--permission-mode", "dontAsk"]
         else:
             cmd += ["--output-format", "json", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+            if images:
+                # Figure reading: the only tool is Read, limited to the copied images in the temporary folder.
+                cmd[cmd.index("--tools") + 1] = "Read"
+                cmd += ["--allowedTools", "Read(./*.png)", "--permission-mode", "dontAsk"]
+                max_turns = max_turns or len(images) + 4
         if max_turns:
             cmd += ["--max-turns", str(max_turns)]
         if limits:
@@ -112,6 +134,11 @@ class ClaudeCLI:
             env.pop("ANTHROPIC_API_KEY", None)
         t0 = time.monotonic()
         with tempfile.TemporaryDirectory() as cwd:
+            if images:  # also allow the absolute path of the copies
+                cmd[cmd.index("Read(./*.png)") + 1:cmd.index("Read(./*.png)") + 1] = [f"Read(/{cwd}/*.png)"]
+            for i, img in enumerate(images or []):
+                with open(img, "rb") as src, open(os.path.join(cwd, f"figure{i + 1}.png"), "wb") as dst:
+                    dst.write(src.read())
             try:
                 p = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
                                    timeout=self.timeout, cwd=cwd, env=env)
@@ -139,7 +166,7 @@ class ClaudeCLI:
                              error=f"Claude CLI exit {p.returncode}, no valid result. Check version and sign-in.")
         u = out.get("usage") or {}
         text = out.get("result") if isinstance(out.get("result"), str) else ""
-        data = out.get("structured_output") if isinstance(out.get("structured_output"), dict) else _extract_json(text)
+        data = out.get("structured_output") if isinstance(out.get("structured_output"), dict) else _extract_json(text, schema)
         result = LLMResult(
             data=data if isinstance(data, dict) else None, text="" if use_literature_tools else text,
             # Claude Code prices unknown models with Anthropic rates; a self-hosted server costs nothing.
@@ -186,7 +213,7 @@ class MockLLM:
         self.i = 0
 
     def run(self, prompt, model, system=None, schema=None, use_literature_tools=False, max_turns=None,
-            max_budget_usd=None):
+            max_budget_usd=None, images=None):
         if max_budget_usd is not None and max_budget_usd <= 0:
             return LLMResult(None, "", f"mock:{model}", error="No valid call budget remaining.")
         cards, retrievals = [], []

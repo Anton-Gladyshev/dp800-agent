@@ -1,0 +1,63 @@
+# Line 1's best recipe (runs5 B2 it26, val mIoU 0.8772 on V100): fixed training recipe for line 2 from 2026-12-16.
+# Line 2 varies only the training data (synthetic micrographs) on top of it.
+data:
+  root: data/dp800
+  train_pool:
+    images: imagesTr
+    masks: labelsTr
+  test:
+    images: imagesTs
+    masks: labelsTs
+  split_file: data/split.json
+  label_map:
+    0: 0
+    1: 1
+    255: 255
+  classes:
+  - ferrite
+  - martensite
+weight_inventory:
+  resnet34:image-micronet: 5182913109e2affed9e0f623b6d0881eb8c346ae61c39731bbe4d9baa207388a
+model:
+  arch: Unet
+  encoder: resnet34
+  encoder_weights: image-micronet
+input:
+  scale: 1.0
+  crop: 512
+  clahe: false
+  normalize: dataset
+aug:
+  flip: true
+  rot90: true
+  brightness_contrast: 0.1
+  gamma: 0.0
+  noise: 0.0
+  blur: 0.0
+  scale_jitter: 0.0
+loss:
+  name: ce_lovasz
+  dice_weight: 0.5
+  class_weights: null
+optim:
+  name: adamw
+  lr: 0.0006
+  weight_decay: 0.0001
+  scheduler: cosine
+infer:
+  tile: 512
+  overlap: 0.25
+  tta: flip_rot
+  min_island_px: 0
+budget:
+  steps: 3000
+  batch_size: 8
+  val_every: 500
+  num_workers: 4
+seeds:
+- 0
+- 1
+- 2
+selection:
+  accept_margin: 0.003
+  max_frac_mae_increase_pp: 0.25

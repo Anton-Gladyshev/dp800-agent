@@ -12,6 +12,9 @@ fi
 W=${DP800_HOLD_WORKER:-/mnt/lustre/scratch/physik/zhaomenx/dp800_worker}
 PY=${DP800_HOLD_PYTHON:-/mnt/lustre/scratch/physik/zhaomenx/envs/dp800gpu/bin/python}
 L40_PARTITION=${DP800_L40_PARTITION:-gpu_l40}
+# The first DP800_HOLD_RESERVED held GPUs only take trials from the runs folder DP800_HOLD_PRIORITY.
+PRIORITY=${DP800_HOLD_PRIORITY:-}
+RESERVED=${DP800_HOLD_RESERVED:-0}
 dir=$(dirname "$req")
 log() { echo "[hold_runner $(date +%H:%M:%S)] $*" >&2; }
 icesheet() { log "$1 -> icesheet"; exec bash hpc/slurm_runner.sh "$req"; }
@@ -39,9 +42,10 @@ stage() {
 
 run_held() {
     mkdir -p "$W/.slots"
-    local j g n i fd
+    local j g n i fd k=0
     while read -r j g n; do
-        for ((i = 0; i < n; i++)); do
+        for ((i = 0; i < n; i++, k++)); do
+            if ((k < RESERVED)) && [[ -n "$PRIORITY" && "${req%%/*}" != $PRIORITY ]]; then continue; fi
             exec {fd}>"$W/.slots/${j}_${i}.lock"
             if flock -n "$fd"; then
                 log "$req on held job $j GPU $i"
@@ -54,7 +58,7 @@ run_held() {
             exec {fd}>&-
         done
     done < <(squeue -h -u "$USER" -t R -o "%i %j %b" | awk '$2 ~ /^hold-/ {
-        g = $3; sub(/^gres\//, "", g); n = split(g, a, ":"); c = a[n] + 0; if (c < 1) c = 1; print $1, g, c}')
+        g = $3; sub(/^gres\//, "", g); n = split(g, a, ":"); c = a[n] + 0; if (c < 1) c = 1; print $1, g, c}' | sort -n)
     return 1
 }
 

@@ -11,7 +11,7 @@ from seg.decision import TARGETS, assess, metrics, selection_rules
 from seg.execution import (add_runner, baseline, check_result, request_identity, require_dispatch,
                            require_open, submit, write_json)
 
-from . import fulltext, prompts, protocol as research, resources as resource_step, schema
+from . import figures, fulltext, prompts, structured, protocol as research, resources as resource_step, schema
 from .evidence import citation_errors
 from .llm import NO_MATCHING_PAPER, ClaudeCLI, MockLLM
 
@@ -43,29 +43,35 @@ def synth_route(llm, a, it, arm_dir: Path) -> list[dict]:
         print(f"Synthesis route not refreshed: {e}")
         return old["cards"]
     cards = [dict(c, id=f"S{i + 1}", route=True) for i, c in enumerate(r.verified_cards)]
+    if a.get("figure_extract") and a["backend"] != "mock":
+        # Martensite fraction, island/grain size, morphology read from the papers' micrographs (agent/figures.py).
+        cards = figures.enrich(call, llm, a, it, cards, fatal=(CallFailed,))
     write_json(path, {"iter": it, "cards": cards})
     with (arm_dir / "synth_route.jsonl").open("a") as f:
         f.write(json.dumps({"iter": it, "cards": cards}) + "\n")
     ledger.append(a["runs"], {"kind": "synth_route", "arm": a["arm"], "iter": it,
-                              "cards": [{k: c.get(k) for k in ("id", "title", "doi_or_url", "method", "suggested_change")}
+                              "cards": [{k: c.get(k) for k in ("id", "title", "doi_or_url", "method", "suggested_change",
+                                                               "figure_status", "figure_data") if k in c}
                                         for c in cards]})
     return cards
 
 
-def call(llm, a, it, step, prompt, shape):
+def call(llm, a, it, step, prompt, shape, images=None):
     """Stop when a step fails. Never substitute unverified literature or retry unknown bills."""
     lit = step in ("literature", "resources", "synth_route")  # all use Valency and are verified the same way
     remaining = a["max_total_usd"] - spent(a)
     if remaining <= 0:
         raise CallFailed(f"{a['arm']} reached the estimated LLM budget. No new call made.")
-    model = a["models"].get(step.split('_')[0]) or a["models"]["literature"]
+    model = (a.get("figure_model") if step == "figures" else None) or a["models"].get(step.split('_')[0]) \
+        or a["models"]["literature"]
     r = llm.run(prompt, model, system=prompts.SYSTEM, schema=shape, use_literature_tools=lit,
                 max_turns=a.get("literature_max_turns", 20) if lit else None,
-                max_budget_usd=min(remaining, a["max_budget_usd_per_call"]))
+                max_budget_usd=min(remaining, a["max_budget_usd_per_call"]), **({"images": images} if images else {}))
     keys = ("model", "cost_usd", "input_tokens", "output_tokens", "cache_read_tokens",
-            "cache_write_tokens", "seconds", "num_turns", "error", "tools_used", "denied_tools", "retrievals")
+            "cache_write_tokens", "seconds", "num_turns", "error", "tools_used", "denied_tools", "retrievals",
+            "repairs")
     ledger.append(a["runs"], dict(kind="llm", arm=a["arm"], iter=it, step=step,
-                  **{k: getattr(r, k) for k in keys}))
+                  **{k: getattr(r, k, 0) for k in keys}))
     if r.error or not isinstance(r.data, dict):
         if step == "resources" and r.retrievals and r.error == NO_MATCHING_PAPER:
             raise ValueError("No matching resource papers in this iteration")
@@ -130,7 +136,7 @@ def propose(llm, a, it, cfg, best, history, tried, arm_dir):
     citable = cards + [{"id": r["id"]} for r in (found or []) if r.get("fetched")]
     for step in ("propose", "propose_fix"):
         p = call(llm, a, it, step, prompt, prompts.PROPOSE_SCHEMA).data
-        changes, ids = p.get("changes"), p.get("evidence_ids")
+        changes, ids = structured.coerce_values(p.get("changes")), p.get("evidence_ids")
         errors = (schema.validate(changes, extra=allow_extra, synthetic=allow_synth, data_only=data_only)
                   + citation_errors(ids, citable, lit))
         if lit and not errors and not set(ids) & {c["id"] for c in cards}:

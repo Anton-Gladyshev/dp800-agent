@@ -1,5 +1,16 @@
 # Transfer notes
 
+## 2026-12-16 · Structured replies, figure reading, line 2 on the line 1 recipe, HPC GPUs
+
+Two ideas from the matextract book (https://matextract.pub, MIT licence), reimplemented here:
+
+- **Schema-checked replies** (`agent/structured.py`). The propose step now has a JSON schema (`PROPOSE_SCHEMA`). Replies are parsed tolerantly (prose around the JSON, code fences, trailing commas, Python literals) and checked against the schema. Only lossless fixes are applied, such as `null` or `"E1"` to `["E1"]` for `evidence_ids`, or `"0.75"` to `0.75` in `changes`. Remaining problems are sent back to the model as a repair prompt: up to 2 retries on the free self-hosted endpoint and 1 on a billed model. Retries never follow a CLI or budget failure. Most invalid proposals in the llm3 runs had been `evidence_ids` in the wrong shape.
+- **Figure reading for line 2** (`agent/figures.py`, `figure_extract: true`). For the first `figure_max_papers` synthesis-route cards, the open-access PDF is searched for figures whose captions describe a ferrite/martensite micrograph. Each figure is cropped together with its caption, and a vision model (`figure_model`, which can only Read the copied images) reports martensite fraction, island and grain size, the island-to-grain ratio, morphology and placement. A value marked "stated" keeps that label only if its quote occurs in the paper text; otherwise it becomes "estimated". Results are cached in `literature_cache/figure_cards/` and attached to S cards as `figure_data`.
+
+Line 2 now trains on line 1's best recipe instead of B0 (`configs/line1_best.yaml`, runs5 B2 it26). Its B0 baseline in `runs_synth_l1` is that recipe without synthetic data. The earlier B0-recipe line 2 run (`runs_synth`, 6 iterations, no gain over B0) is kept for reference.
+
+HPC GPUs: `hpc/hu_hold/hold_runner.sh` runs a trial on a free GPU of a running `hold-*` job (`srun --overlap`). If none is free, it uses an L40S that is free right now, and otherwise falls back to the icesheet worker. `DP800_HOLD_PRIORITY` / `DP800_HOLD_RESERVED` keep a held GPU for line 2. `hpc/hu_hold/hold_gpu.sbatch` is a generic hold job.
+
 ## 2026-12-16 · External and synthetic training data (HPC login-node controller)
 
 Two separate lines now run side by side and may be merged later:

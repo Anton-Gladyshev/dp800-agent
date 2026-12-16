@@ -38,9 +38,19 @@ LIT_SCHEMA = {
     "required": ["cards"],
 }
 
-# Editable keys vary and use dotted paths. Parse the proposed JSON object,
-# then enforce the local action-space and citation rules before any training.
-PROPOSE_SCHEMA = None
+# Editable keys vary and use dotted paths, so "changes" is a free-form object here. The schema fixes the reply
+# shape (checked and repaired in agent/structured.py); the loop then enforces the action-space and citation rules.
+PROPOSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "changes": {"type": "object"},
+        "hypothesis": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "target_metric": {"type": "string", "enum": ["miou", "small_island_recall", "fraction_mae_pp", "boundary_error"]},
+        "expected_effect": {"type": "string"},
+    },
+    "required": ["changes", "hypothesis", "evidence_ids", "target_metric", "expected_effect"],
+}
 
 
 def _hist(history: list[dict], k: int = 12) -> str:
@@ -123,7 +133,11 @@ masks to TRAINING only. The synthesis-route cards S1, S2, ... come from a dedica
 way to simulate dual-phase micrographs. Decide whether and how to use it from them; a synthetic proposal must
 cite at least one S card. Ground the method and every parameter in a cited card where possible (tessellation and grain size, martensite fraction and island size, placement along grain
 boundaries / triple junctions or in bands, procedural vs real-texture rendering). Measured DP800 training-set
-reference (native pixels): {json.dumps(reference)}. Start with a modest fraction; synthetic images that do
+reference (native pixels): {json.dumps(reference)}. Some S cards carry "figure_data": values read from the
+paper's own micrograph figures (martensite fraction, island and grain size, island-to-grain ratio, morphology,
+placement), each marked "stated" with a verified quote or "estimated" from the image. Prefer figures that
+resemble DP800; use the scale-free island_to_grain_ratio with our island_size_px to set grain_size_px, and
+name the figure and page in your hypothesis. Start with a modest fraction; synthetic images that do
 not look like the real micrographs can lower validation scores. Set synthetic to null to remove it.
 """
 

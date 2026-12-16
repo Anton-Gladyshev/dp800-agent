@@ -1,0 +1,32 @@
+# Line 2: Valency-guided synthetic training data. The line 1 best recipe stays fixed; only the data changes.
+# Every synth_route_every iterations the literature model searches Valency for the published method that best
+# simulates dual-phase ferrite/martensite micrographs (synthesis-route cards S1, S2, ...). The agent then sets
+# the `synthetic` key (seg/synth.py) and must cite an S card. Line 1 (agent_b2.yaml) changes the recipe instead.
+arm: B2
+base_config: configs/line1_best.yaml  # line 1 best recipe (runs5 it26), Meng 2026-12-16
+runs: runs_synth_l1
+iterations: 100  # continuous: stop with runs_synth/B2/STOP or the USD cap
+literature: true
+models: {diagnose: opus, literature: opus, fulltext: sonnet, propose: opus}
+backend: claude_cli
+cli: claude
+literature_tools: [mcp__plugin_valency_valency]
+literature_max_turns: 20
+max_budget_usd_per_call: 3.0
+max_total_usd: 28  # line 2 total stays within $30: the B0-recipe run used ~$2
+allow_pretrained_changes: false  # training recipe fixed
+weight_policy: fixed
+resources: false
+fetch_resources: false
+fetch_datasets: false
+fulltext: false
+data_only: true
+allow_synthetic: true
+synth_route_every: 3
+# Measured on the DP800 training split (native pixels). Recompute with seg.synth.train_statistics for new data.
+synthetic_reference: {martensite_fraction_mean: 0.285, martensite_fraction_p10_p90: [0.175, 0.409], island_size_px_median: 25.5}
+# Figure step (agent/figures.py, adapted from matextract): read martensite fraction, island/grain size,
+# morphology and placement from the micrograph figures of the first figure_max_papers route cards.
+figure_extract: true
+figure_model: sonnet
+figure_max_papers: 3

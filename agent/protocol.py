@@ -49,6 +49,8 @@ def prepare(a, args, start):
         if not (a.get("allow_synthetic") or a.get("allow_external_data")) or a.get("allow_pretrained_changes"):
             raise ValueError("data_only needs allow_synthetic or allow_external_data and fixed pretrained weights")
         meta["data_only"] = True
+    if a.get("figure_extract"):  # line 2: read micrograph figures of the synthesis-route papers
+        meta["figure_extract"] = a.get("figure_model") or True
     return meta
 
 
