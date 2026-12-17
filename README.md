@@ -8,11 +8,20 @@
 
 Can a paper help a model find tiny islands of martensite? The agent searches the literature with **Valency MCP**, proposes a change and tests it on DP800 micrographs. Follow each decision from citation to validation score.
 
+**89.06% test mIoU** across three seeds on seven held-out fields. Claude + Valency led the ten trials in the team’s 17 December report. The self-hosted llm3 + Valency run reached **88.92%**.
+
+**[Compare all ten trials](docs/results.md)** · [Results PDF](https://github.com/Anton-Gladyshev/dp800-agent/raw/refs/heads/main/docs/DP800-test-results-2026-12-17.pdf) · [CSV](docs/results.csv) · **[Watch the two-minute video](docs/media/become-human.mp4)**
+
+<details>
+<summary>Preview the Valency workflow</summary>
+
 ![A five-step example showing a missed phase, Valency search, hypothesis, HPC trial and evidence trace.](docs/media/workflow.gif)
+
+</details>
 
 [Two-page quickstart](docs/quickstart.md) · [Download PDF](https://github.com/Anton-Gladyshev/dp800-agent/raw/refs/heads/main/docs/Agent-Become-HUMAN-Quickstart.pdf) · [Animated tour](docs/index.html) · [HPC guide](HPC.md) · [Workflow reference](docs/workflow.md) · [Transfer notes](CHANGES.md)
 
-**Play the tour offline.** Open `docs/index.html` in your browser after cloning the repo. You can also download that single file using GitHub’s **Download raw file** button.
+**Play the tour offline.** Open `docs/index.html` after cloning the repository. Keep the `docs` folder together for the video, animations and result downloads.
 
 ## Current experiments
 

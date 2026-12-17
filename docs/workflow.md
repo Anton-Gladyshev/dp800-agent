@@ -1,6 +1,6 @@
 # DP800 experiment workflow
 
-[Project and quick start](../README.md) · [Two-page quickstart](quickstart.md) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md)
+[Project and quick start](../README.md) · [Two-page quickstart](quickstart.md) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md) · [Test results](results.md) · [Video walkthrough](media/become-human.mp4)
 
 [Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [Self-hosted llm3](#self-hosted-llm3) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
 
@@ -213,6 +213,8 @@ Both configurations replace the standard paper search with a Valency search for 
 The generator creates grain geometry, places martensite and renders the image with a known mask. If the training data change, recompute `synthetic_reference` with `seg.synth.train_statistics` using real training samples and their input scale. The [figure reader](../agent/figures.py) examines up to three route papers in the second configuration. Distinguish values quoted in the paper from estimates inferred from a micrograph.
 
 ## Read the validation results
+
+The [17 December comparison](results.md#how-to-interpret-the-trial-ids) shows why the highest observed mIoU can differ from the selected model. Combined trial `it08` gained 0.033 percentage points on validation, below the 0.30-point threshold. The team reported 89.06% test mIoU for that exploratory trial. The [evaluator](../scripts/selection.py) follows the saved selection.
 
 Each seed keeps its checkpoint with the highest validation mIoU. [Evaluation](../seg/metrics.py) uses native-resolution masks, resizes predicted probabilities before classification and excludes ignored pixels. IoU pools the confusion matrix across fields. Martensite area bias and mean absolute error (MAE) summarize per-field differences in percentage points. Small-island recall counts a reference island of at most 200 pixels as recovered when more than half of it is predicted as martensite.
 

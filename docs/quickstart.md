@@ -6,4 +6,4 @@
 
 ![Page 2 of 2. Connect Valency MCP, run the B0 and B2 trials, trace the evidence and evaluate the frozen models.](media/quickstart-2.png)
 
-[How to read validation scores](workflow.md#read-the-validation-results) · [Final evaluation on the worker](../HPC.md#4-finish-on-the-hpc)
+[How to read validation scores](workflow.md#read-the-validation-results) · [Final evaluation on the worker](../HPC.md#4-finish-on-the-hpc) · [Test results](results.md) · [Two-minute video](media/become-human.mp4)

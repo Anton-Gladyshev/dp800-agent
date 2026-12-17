@@ -107,6 +107,8 @@ bash hpc/submit.sh final runs B0 B1 B2
 
 Collect `runs/report/`, `runs/<arm>/final_test/` and the worker ledger with its test-access records. For a different run root, use that directory in both the transfer and final commands.
 
+See the [DP800 test results](docs/results.md) for a worked comparison of overlap, seed variation and martensite fraction error. Check the [trial IDs and selection history](docs/results.md#how-to-interpret-the-trial-ids) when matching reported scores to checkpoints.
+
 ## Windows controller with a jump host and Apptainer workers
 
 Configure the workstation with `python -m scripts.configure --role controller` in PowerShell. Enter the optional jump host when prompted. Install Git Bash for the Windows launchers. Set `DP800_BASH` if Bash is outside `C:\Program Files\Git\bin\bash.exe`. Configure the cluster separately with the worker role.

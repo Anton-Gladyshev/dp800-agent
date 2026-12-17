@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent: Become HUMAN · DP800 steel segmentation with Valency MCP</title>
-<meta name="description" content="Learn how Agent: Become HUMAN uses Valency MCP to turn microscopy literature into testable experiments for DP800 steel. Install the controller, connect an HPC worker and trace each trial.">
+<meta name="description" content="Learn how Agent: Become HUMAN uses Valency MCP to turn microscopy literature into testable experiments for DP800 steel. Watch the two-minute video, compare ten test results and set up an HPC worker.">
 <meta name="theme-color" content="#090910">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23734aff' d='M1 25 18 16 35 25 18 34Z'/%3E%3Cpath fill='%23a888ff' d='M1 18 18 9 35 18 18 27Z'/%3E%3Cpath fill='%23ded1ff' d='M1 11 18 2 35 11 18 20Z'/%3E%3C/svg%3E">
 <style>
@@ -441,6 +441,83 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .role-options select:hover{border-color:var(--accent)}
 @media(max-width:480px){.role-options select{font-size:16px;padding:10px 6px}}
 
+/* Two-minute film and the team's reported test results */
+@media(min-width:761px) and (max-width:970px){nav{column-gap:17px;font-size:14px}}
+#video{display:grid;grid-template-columns:1.55fr 1fr;gap:clamp(36px,5vw,80px);align-items:center;margin-top:38px;scroll-margin-top:24px}
+#video video{display:block;width:100%;height:auto;aspect-ratio:640/368;background:#040708;box-shadow:0 12px 58px #0f0527;border:1px solid #ffffff26;border-radius:16px}
+#video figcaption{display:block;margin:0}
+#video h3{margin:9px 0 16px}
+.clip-meta,.clip-footer{color:var(--faint);font-size:14px}
+.cues{display:grid;margin-bottom:12px}
+.cues button{display:flex;align-items:baseline;gap:18px;text-align:left;color:#c6c2d6;padding:10px 0;border-top:1px solid var(--line);line-height:1.45}
+.cues button span{font:14px var(--mono);color:#c7acfa}
+.cues button:hover,.cues button[aria-current]{color:white}
+.cues button[aria-current] span{color:#84e1d6}
+#workflow{padding-bottom:0}
+#film{margin-top:60px}
+#results h2 span,.test-cell,.stat-list dd a{color:#84e1d6}
+#results .summary{max-width:830px}
+.result-tools,.result-links,.axis,.notes{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.result-tools{margin:30px 0 14px;justify-content:space-between}
+#results .switch{background:#151322}
+#results .switch button{padding:9px 16px}
+.result-links{font-size:15px;column-gap:22px}
+.scores{width:100%;border-spacing:0;border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.4}
+.scores tr{border-bottom:1px solid var(--line)}
+.scores th,.scores td{padding:13px 10px;text-align:right;font-weight:450}
+.scores th:first-child{text-align:left;padding-left:16px}
+.scores td:last-child,.scores th:last-child{padding-right:16px}
+.scores th[scope=row]{letter-spacing:-.02em}
+.scores thead{font-size:14px;color:#b9b6cb}
+.scores tbody tr:first-child{background:#81e3d010}
+.scores tbody tr:first-child th,.scores:has([aria-sort=descending]) tbody tr:first-child .test-cell,.scores:has([aria-sort=ascending]) tbody tr:first-child td:last-child{color:#94f3e1;font-weight:650}
+.scores .val-cell{color:#c5a6ff}
+.scores .spread{color:#b4afc8;font-size:14px}
+.scores tbody td{white-space:nowrap}
+.scores .plot{width:28%;padding-inline:22px}
+.axis{font:13px var(--mono);justify-content:space-between;color:#a6a1be}
+.scale{height:2px;position:relative;background:#b8a6ee28}
+.pair{position:absolute;height:2px;left:var(--start);width:var(--gain);background:linear-gradient(90deg,#bd9cfb,#84e1d6)}
+.pair:before,.pair:after{content:"";position:absolute;width:8px;height:8px;border-radius:50%;top:-3px}
+.pair:before{left:-4px;background:#c5a6ff}
+.pair:after{right:-4px;background:#84e1d6;box-shadow:0 0 12px #84e1d65e}
+@media(prefers-reduced-motion:no-preference){
+  .scores.reveal .pair{animation:span-gain .8s cubic-bezier(.15,.75,.35,1) var(--delay) both}
+  @keyframes span-gain{from{width:0}}
+}
+.notes{margin-top:16px;justify-content:space-between;color:#b6b2c8;font-size:14px}
+#finding{max-width:865px;margin-top:24px;color:#d9d4eb;font-size:17px}
+#finding b{color:#84e1d6;font-weight:600}
+@media(max-width:1050px){
+  .scores .plot{width:21%;padding-inline:12px}
+  .scores th,.scores td{padding:13px 6px}
+  #video{gap:26px;grid-template-columns:1.45fr 1fr}
+  .cues button{font-size:15px;padding:8px 0;gap:12px}
+}
+@media(max-width:900px){.scores .plot{display:none}}
+@media(max-width:760px){
+  #video{display:block;margin:24px auto 0}
+  #video figcaption{margin-top:18px}
+  .cues button{padding-block:11px;gap:18px;font-size:16px}
+  .result-tools,.notes{align-items:flex-start;gap:16px}
+  .result-links{column-gap:16px;font-size:14px}
+  .scores,.scores tbody,.scores thead{display:block}
+  .scores tr{display:grid;grid-template-columns:26% 47% 27%;padding-block:11px}
+  .scores th[scope=row]{grid-column:1/-1;padding:0 0 5px}
+  .scores thead th:first-child{display:none}
+  .scores tr th,.scores tr td,.scores tr td:last-child,.scores tr th:last-child{font-size:14px;padding:0}
+  .scores tr th[scope=row]{font-size:16px}
+  .scores tr :nth-child(3){text-align:left}
+  .scores .spread{font-size:13px}
+  .scores tbody tr:first-child{background:transparent}
+  .scores thead,.scores tbody{line-height:1.5}
+  .scores tr th .long{display:none}
+}
+@media(max-width:385px){
+  #results .switch button{padding-inline:12px}
+  .scores .spread{display:block}
+  .scores thead th{font-size:13px}
+}
 </style>
 </head>
 <body>
@@ -470,7 +547,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <div class="wrap topbar">
     <a class="wordmark" href="#overview" aria-label="Agent Become HUMAN home"><svg class="icon" aria-hidden="true"><use href="#mark"/></svg> HUMAN</a>
     <nav id="nav" aria-label="On this page">
-      <a href="#overview" aria-current="location">Overview</a><a href="#workflow">Workflow</a><a href="#installation">Installation</a><a href="#usage">Usage</a>
+      <a href="#overview" aria-current="location">Overview</a><a href="#workflow">Workflow</a><a href="#results">Results</a><a href="#installation">Installation</a><a href="#usage">Usage</a>
     </nav>
     <div class="header-actions">
       <a href="https://github.com/Anton-Gladyshev/dp800-agent" class="github"><svg class="icon" aria-hidden="true"><use href="#github"/></svg> GitHub</a>
@@ -487,7 +564,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <p class="lead">The agent finds papers with <a href="#workflow">Valency MCP</a> and tests new ways to segment ferrite and martensite in DP800 steel.</p>
         <div class="actions">
           <a class="primary" href="#installation"><svg class="icon" aria-hidden="true"><use href="#terminal"/></svg> Get started</a>
-          <a class="secondary" href="#workflow"><svg class="icon" aria-hidden="true"><use href="#layers"/></svg> How it works</a>
+          <a class="secondary" href="#video"><svg class="icon" aria-hidden="true"><use href="#playicon"/></svg> Watch video</a>
         </div>
       </div>
       <figure class="specimen">
@@ -502,13 +579,31 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <dl class="wrap stat-list">
         <div><dt>170 SEM images</dt><dd>143 train · 20 validation · 7 test</dd></div>
         <div><dt>3 U‑Net architectures</dt><dd>U‑Net, U‑Net++ and Attention U‑Net</dd></div>
-        <div><dt>Valency MCP</dt><dd>Literature search with traceable sources</dd></div>
+        <div><dt>Valency MCP</dt><dd><a href="#results">89.06% test mIoU with Claude</a></dd></div>
       </dl>
     </div>
   </section>
   <section class="wrap block" id="workflow" aria-labelledby="workflow-title">
     <p class="eyebrow"><span class="rule"></span>Workflow</p>
     <h2 id="workflow-title">From paper to prediction.</h2>
+    <figure id="video" aria-labelledby="clip-title">
+      <video id="walkthrough" width="640" height="368" controls playsinline preload="none" poster="media/become-human.jpg" src="media/become-human.mp4" aria-labelledby="clip-title" aria-describedby="clip-summary">
+        <a href="media/become-human.mp4">Download the project video</a>
+      </video>
+      <figcaption>
+        <p class="clip-meta">02:00 · English audio and captions</p>
+        <h3 id="clip-title">Inside a Valency trial.</h3>
+        <div class="cues" role="group" aria-label="Play video from a chapter">
+          <button data-time="0"><span>00:00</span>Two phases of DP800 steel</button>
+          <button data-time="27"><span>00:27</span>Search with Valency MCP</button>
+          <button data-time="48"><span>00:48</span>Combine two ideas in trial 20</button>
+          <button data-time="88"><span>01:28</span>Measure the validation gain</button>
+          <button data-time="101"><span>01:41</span>Test the later model</button>
+        </div>
+        <p class="clip-footer"><a href="media/become-human.mp4" download>Download MP4</a> · 10.2 MB</p>
+        <span id="clip-summary" hidden>Trial 20 paired MicroNet weights with dataset normalization to raise validation mIoU by 0.49 percentage points. A later combined search reached 89.06% test mIoU on seven held-out fields.</span>
+      </figcaption>
+    </figure>
     <div id="film" aria-label="Animated example of a Valency-guided experiment">
       <div class="frame">
         <div class="storycopy">
@@ -518,7 +613,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <article id="propose" hidden><h3>Change one setting.</h3><p>If a paper supports adding Dice loss, the agent predicts better recall on small islands.</p></article>
           <article id="evaluate" hidden><h3>Test on the HPC.</h3><p>Across three seeds, compare overlap and error in the martensite fraction.</p></article>
           <article id="evidence" hidden><h3>Follow the evidence.</h3><p>See which paper informed the change, what the agent predicted and what the trial measured.</p></article>
-          <article id="results" hidden><h3>Did synthetic data help?</h3><p>None of three rounds beat baseline mIoU. Round 2 reduced the error in martensite fraction.</p><a class="source" href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/CHANGES.md">Team run log · 16 Dec 2026</a></article>
+          <article id="outcome" hidden><h3>89.06% test mIoU.</h3><p>In the combined search, Claude + Valency changed the U-Net learning rate. Ferrite was easier to segment than martensite.</p><a class="source" href="#results">Compare all ten trials</a></article>
         </div>
         <canvas id="movie" width="1280" height="720" role="img" aria-label="An illustrative segmentation error, a Valency search, a proposed loss change, HPC validation and a linked paper trail."></canvas>
       </div>
@@ -530,12 +625,91 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <button aria-pressed="false" aria-controls="propose"><span>Change</span></button>
           <button aria-pressed="false" aria-controls="evaluate"><span>Test</span></button>
           <button aria-pressed="false" aria-controls="evidence"><span>Trace</span></button>
-          <button aria-pressed="false" aria-controls="results"><span>Results</span></button>
+          <button aria-pressed="false" aria-controls="outcome"><span>Results</span></button>
         </div>
       </div>
     </div>
     <p class="meaning"><b>H</b>ypothesis-driven <b>U</b>nderstanding of <b>M</b>icrostructures via <b>A</b>gentic literature <b>N</b>avigation</p>
     <figure class="agentfig"><iframe src="media/brick-agent.html" title="Brick agent animation" loading="lazy"></iframe><figcaption>The agent grows one brick per Valency-backed step.</figcaption></figure>
+  </section>
+  <section class="wrap block" id="results" aria-labelledby="results-title">
+    <p class="eyebrow"><span class="rule"></span>Test results · 17 Dec 2026</p>
+    <h2 id="results-title"><span>89.06%</span> test mIoU.</h2>
+    <p class="summary"><em>Claude + Valency</em> led ten trials on seven held-out fields. Its U-Net scored <strong>93.23%</strong> IoU for ferrite and <strong>84.89%</strong> for martensite. The team reported this score for trial 08, which fell below the automatic selection threshold on validation.</p>
+    <div class="result-tools">
+      <div class="switch" role="group" aria-label="Rank candidates by">
+        <button data-order="miou" aria-pressed="true" aria-controls="score-table">Highest mIoU</button>
+        <button data-order="mae" aria-pressed="false" aria-controls="score-table">Lowest MAE</button>
+      </div>
+      <div class="result-links">
+        <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/results.md">Full report</a>
+        <a href="DP800-test-results-2026-12-17.pdf" download>PDF</a>
+        <a href="results.csv" download>CSV</a>
+      </div>
+    </div>
+    <table class="scores" id="score-table" aria-label="Ten reported DP800 trials" aria-describedby="metric-key">
+      <thead><tr>
+        <th scope="col">Model or training mix</th>
+        <th scope="col" class="plot" aria-hidden="true"><span class="axis"><span>85%</span><span>90%</span></span></th>
+        <th scope="col" class="val-cell">Validation<span class="long"> mIoU</span></th>
+        <th scope="col" class="test-cell" aria-sort="descending">Test mIoU ± SD</th>
+        <th scope="col"><span class="long">Fraction </span>MAE</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <th scope="row">Claude + Valency, combined search</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:55.0%;--gain:26.2%;--delay:0ms"></div></div></td>
+          <td class="val-cell">87.75%</td><td class="test-cell">89.06% <span class="spread">± 0.18 pp</span></td><td>1.60 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">llm3 + Valency, combined search</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:54.4%;--gain:24.0%;--delay:45ms"></div></div></td>
+          <td class="val-cell">87.72%</td><td class="test-cell">88.92% <span class="spread">± 0.16 pp</span></td><td>1.50 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">CycleGAN 30%</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:51.8%;--gain:22.6%;--delay:90ms"></div></div></td>
+          <td class="val-cell">87.59%</td><td class="test-cell">88.72% <span class="spread">± 0.21 pp</span></td><td>1.45 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">CycleGAN 15%</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:51.2%;--gain:23.0%;--delay:135ms"></div></div></td>
+          <td class="val-cell">87.56%</td><td class="test-cell">88.71% <span class="spread">± 0.20 pp</span></td><td>1.66 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">Claude + Valency, Line 1 best (it26)</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:54.4%;--gain:17.6%;--delay:180ms"></div></div></td>
+          <td class="val-cell">87.72%</td><td class="test-cell">88.60% <span class="spread">± 0.12 pp</span></td><td>1.68 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">Line 1 + synthetic data (it01)</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:54.0%;--gain:17.2%;--delay:225ms"></div></div></td>
+          <td class="val-cell">87.70%</td><td class="test-cell">88.56% <span class="spread">± 0.32 pp</span></td><td>1.99 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">llm3 + Valency, Line 1</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:45.4%;--gain:18.6%;--delay:270ms"></div></div></td>
+          <td class="val-cell">87.27%</td><td class="test-cell">88.20% <span class="spread">± 0.50 pp</span></td><td>1.69 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">Claude without literature</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:50.2%;--gain:12.8%;--delay:315ms"></div></div></td>
+          <td class="val-cell">87.51%</td><td class="test-cell">88.15% <span class="spread">± 0.02 pp</span></td><td>1.66 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">llm3 without literature</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:47.0%;--gain:16.0%;--delay:360ms"></div></div></td>
+          <td class="val-cell">87.35%</td><td class="test-cell">88.15% <span class="spread">± 0.05 pp</span></td><td>1.69 pp</td>
+        </tr>
+        <tr>
+          <th scope="row">Early synthetic data (it03)</th>
+          <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:5.4%;--gain:34.6%;--delay:405ms"></div></div></td>
+          <td class="val-cell">85.27%</td><td class="test-cell">87.00% <span class="spread">± 0.80 pp</span></td><td>1.26 pp</td>
+        </tr>
+      </tbody>
+    </table>
+    <p id="metric-key" class="notes">mIoU measures phase overlap. SD shows variation across three seeds. MAE is the mean absolute error in martensite area fraction. SD and MAE use percentage points (pp).</p>
+    <p id="finding" aria-live="polite"><b>0.14 pp</b> separated Claude and llm3 in the combined search. In Line 1, Claude scored 0.45 pp higher with Valency and llm3 scored 0.05 pp higher. Search budgets and access to pretrained weights differed, so we cannot isolate Valency’s effect.</p>
   </section>
   <div class="tint">
     <section class="wrap block" id="installation" aria-labelledby="install-title">
@@ -645,7 +819,7 @@ python -m agent.loop --agent-config configs/agent_synth_all.yaml --runner hpc/sl
         </article>
       </div>
     </div>
-    <details class="reports"><summary>Where are the results?</summary><div class="outputs">
+    <details class="reports"><summary>Where are my run outputs?</summary><div class="outputs">
       <div><a class="textlink" href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/workflow.md"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Workflow reference</a></div>
       <dl>
         <div><dt><svg class="icon" aria-hidden="true"><use href="#file"/></svg><code>runs/valency_B2.md</code></dt><dd>Which papers informed each change, recorded on the workstation.</dd></div>
@@ -694,6 +868,83 @@ all('.choices').forEach(group=>{
     });
   });
 });
+// Chapter controls share the native player's playback and keyboard controls.
+const clip=get('walkthrough');
+const cues=all('#video [data-time]');
+// Some static hosts serve a single response and disable seeking in the player.
+// Load a seekable local copy only if a chapter needs it on such a host.
+let requestedTime=null;
+let buffering=false;
+async function loadSeekableClip(){
+  if(buffering || !/^https?:/.test(clip.src))return;
+  buffering=true;
+  const url=clip.src;
+  clip.removeAttribute('src');
+  clip.load();
+  try{
+    const response=await fetch(url,{cache:'no-store'});
+    if(!response.ok)throw new Error('Video unavailable');
+    clip.src=URL.createObjectURL(await response.blob());
+  }catch{
+    requestedTime=null;
+    clip.src=url;
+  }finally{buffering=false}
+  clip.play().catch(()=>clip.focus());
+}
+function seekToChapter(){
+  if(requestedTime===null || buffering)return;
+  for(let i=0;i<clip.seekable.length;i++){
+    if(clip.seekable.start(i)<=requestedTime && requestedTime<=clip.seekable.end(i)){
+      clip.currentTime=requestedTime;
+      requestedTime=null;
+      return;
+    }
+  }
+  if(clip.readyState>=1)loadSeekableClip();
+}
+for(const event of ['loadedmetadata','progress','canplay','timeupdate']){
+  clip.addEventListener(event,seekToChapter);
+}
+clip.addEventListener('error',()=>{if(requestedTime!==null)loadSeekableClip()});
+cues.forEach(button=>button.addEventListener('click',()=>{
+  requestedTime=Number(button.dataset.time);
+  seekToChapter();
+  if(!buffering)clip.play().catch(()=>clip.focus());
+}));
+clip.addEventListener('timeupdate',()=>{
+  const current=cues.filter(b=>Number(b.dataset.time)<=clip.currentTime).pop();
+  cues.forEach(b=>b===current?b.setAttribute('aria-current','time'):b.removeAttribute('aria-current'));
+});
+
+// Keep the table readable offline without fetching the downloadable CSV.
+const scoreTable=get('score-table');
+const scoreBody=scoreTable.tBodies[0];
+const entries=Array.from(scoreBody.rows);
+const orderButtons=all('#results [data-order]');
+const overlapNote=get('finding').innerHTML;
+orderButtons.forEach(b=>b.addEventListener('click',()=>{
+  const byError=b.dataset.order==='mae';
+  const column=byError?4:3;
+  const value=row=>parseFloat(row.cells[column].textContent);
+  entries.slice().sort((a,b)=>byError?value(a)-value(b):value(b)-value(a))
+    .forEach(row=>scoreBody.appendChild(row));
+  orderButtons.forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
+  const headers=scoreTable.tHead.rows[0].cells;
+  headers[byError?3:4].removeAttribute('aria-sort');
+  headers[column].setAttribute('aria-sort',byError?'ascending':'descending');
+  get('finding').innerHTML=byError
+    ?'<b>1.26 pp</b> was the lowest martensite fraction error. The same trial ranked last for segmentation overlap. A model can estimate total area well while misplacing boundaries.'
+    :overlapNote;
+}));
+if('IntersectionObserver' in window){
+  const revealScores=new IntersectionObserver(([entry],observer)=>{
+    if(!entry.isIntersecting)return;
+    scoreTable.classList.add('reveal');
+    observer.disconnect();
+  });
+  revealScores.observe(scoreTable);
+}
+
 function bindMachine(code,highlight,resetCopy){
   const input=get('machine');
   const help={
@@ -987,7 +1238,7 @@ all('pre[data-label]').forEach(pre=>{
     }
   }
 
-  // Draw all five chapters with shared geometry and the same phase field.
+  // Draw all six chapters with shared geometry and the same phase field.
   const violet='#c4a0ff',mint='#84e1d6',white='#f6f1ff',muted='#c4bdd7',amber='#ffcd89';
   const sx=movie.width/640;
   function seg(points,color='#baa0ff80',width=2){
@@ -1207,26 +1458,22 @@ all('pre[data-label]').forEach(pre=>{
   miniatures(0);
 
   function measured(t){
-    const labels=['Baseline','Round 1','Round 2','Round 3'];
-    const values=[.8772,.8770,.8768,.8766];
-    label('Validation mIoU',40,37,white,23,'left',600);
-    const x=v=>209+(v-.8765)*395000;
-    seg([[x(.8772),69],[x(.8772),246]],'#c4a0ffa6',1.8);
-    for(let i=0;i<4;i++){
-      const y=88+i*48,p=smooth(t,.025+i*.105,.25+i*.12);
-      label(labels[i],40,y,i?muted:violet,21,'left');
-      seg([[207,y],[497,y]],'#a791d32b',2);
-      const X=x(.8772)+(x(values[i])-x(.8772))*p;
-      alpha(p,()=>{
-        seg([[X,y],[x(.8772),y]],violet,3);
-        spark(X,y,7,i?'#c5abfc':'#e0cfff');
-        label(values[i].toFixed(4),602,y,white,22,'right',520,'monospace');
-      });
-    }
-    alpha(smooth(t,.56,.78),()=>{
-      box(32,278,575,59,12,'#163031','#83d9cc61');
-      label('Round 2 fraction MAE',52,308,mint,21,'left');
-      label('1.35 to 1.25 pp',584,308,white,22,'right',590);
+    label('Overlap on seven test fields',40,42,white,23,'left',600);
+    const series=[['Ferrite',93.23],['Martensite',84.89],['Mean IoU',89.06]];
+    series.forEach(([phase,value],i)=>{
+      const y=108+i*57,p=smooth(t,.025+i*.115,.33+i*.12);
+      const color=i===2?mint:violet;
+      label(phase,40,y,i===2?mint:muted,21,'left');
+      seg([[188,y],[485,y]],'#a791d32b',8);
+      const x=188+297*p*value/100;
+      seg([[188,y],[x,y]],color,8);
+      spark(x,y,6,color);
+      alpha(p,()=>label(value.toFixed(2)+'%',602,y,white,22,'right',560,'monospace'));
+    });
+    alpha(smooth(t,.55,.78),()=>{
+      box(32,272,575,59,12,'#163031','#83d9cc61');
+      label('Standard deviation · 3 seeds',52,302,mint,21,'left');
+      label('0.18 pp',584,302,white,22,'right',590);
     });
   }
   const scenes=[diagnosis,research,hypothesis,training,report,measured];
@@ -1244,8 +1491,8 @@ all('pre[data-label]').forEach(pre=>{
   function select(index,position){
     scene=index;time=position;
     get('chapter').textContent='0'+(index+1)+' / 06';
-    get('example').textContent=index===5?'Team data · Synthetic trials':'Illustrative example';
-    movie.setAttribute('aria-label',index===5?'Validation mIoU was 0.8772 at baseline, then 0.8770, 0.8768 and 0.8766. Round two reduced martensite fraction MAE from 1.35 to 1.25 percentage points.':get(chapters[index].getAttribute('aria-controls')).innerText);
+    get('example').textContent=index===5?'Team results · 17 Dec 2026':'Illustrative example';
+    movie.setAttribute('aria-label',index===5?'Test IoU was 93.23% for ferrite and 84.89% for martensite. Mean IoU was 89.06% with a three-seed standard deviation of 0.18 percentage points.':get(chapters[index].getAttribute('aria-controls')).innerText);
     chapters.forEach((b,i)=>{
       b.setAttribute('aria-pressed',String(i===index));
       b.style.setProperty('--progress',i<index?'1':'0');

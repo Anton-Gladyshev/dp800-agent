@@ -6,6 +6,10 @@ Run `python -m scripts.configure` from the repository root to choose an SSH cont
 
 For ongoing studies, [migrate your existing settings](HPC.md#migrate-an-existing-setup) before changing launchers. Preserve the same run paths and model names. The [Slurm helper](HPC.md#2-configure-the-scheduler) applies the worker profile to builds, smoke checks, validation panels and final evaluation. Both self-hosted llm3 configurations read `DP800_MODEL_URL` from the controller.
 
+## 2026-12-17 · DP800 test comparison and video
+
+The [team’s HPC results](docs/results.md) cover ten candidates and seven held-out fields. Claude + Valency reached 89.06% test mIoU and llm3 + Valency reached 88.92% in the combined search. The report distinguishes the highest observed trials from the agent’s automatic selections. The [two-minute video](docs/media/become-human.mp4) follows Line 1 trial 20 and shows the later combined result.
+
 ## 2026-12-16 · CycleGAN style transfer for synthetic data
 
 - The synthetic generator now has an optional style-transfer stage, following "Physics Informed Generative AI Enabling Labour Free Segmentation For Microscopy Analysis" (arXiv 2602.01710). An unpaired CycleGAN (`seg/style.py`) translates the procedural or real-patch renders into the look of our real DP800 SEM images, and the exact masks are kept. It uses a ResNet generator with 6 residual blocks, a 70x70 PatchGAN, LSGAN loss, cycle and identity loss weights of 10 and 5, and an image pool of 50. Domain A is `seg.synth` renders with default parameters. Domain B is the real images of the training split only.
