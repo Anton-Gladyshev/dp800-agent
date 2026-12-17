@@ -2,7 +2,7 @@
 
 *Hypothesis-driven Understanding of Microstructures via Agentic literature Navigation.*
 
-**Microscopy Hackathon 3 · Challenge 1.21 · DP800 steel phase segmentation**
+**Microscopy Hackathon 3 · Challenge 1.21 · DP800 steel phase segmentation** · [MIT License](LICENSE)
 
 ![Agent: Become HUMAN — phase segmentation in DP800 steel](docs/media/cover.png)
 
@@ -109,3 +109,7 @@ python -m scripts.valency_trace --runs runs --arm B2 --out runs/valency_B2.md
 Open `runs/valency_B2.md` to see which papers informed each change and how it scored against the previous model.
 
 [Compare U-Net, U-Net++ and Attention U-Net](docs/workflow.md#run-b0-and-researcher-trials) · [Audit a proposal](docs/workflow.md#audit-one-proposal) · [Evaluate frozen models](HPC.md#4-finish-on-the-hpc)
+
+## License
+
+The project code is available under the [MIT License](LICENSE). Third-party fonts, datasets and pretrained weights retain their own licenses.
