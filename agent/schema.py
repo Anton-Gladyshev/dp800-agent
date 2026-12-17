@@ -43,7 +43,10 @@ EXTRA_NOTE = ("list of up to 2 objects {resource: R-id of a fetched open dataset
 SYNTH_NOTE = ("null, or an object {fraction: share of training crops 0.05-0.5, n_images 50-400, "
               "martensite_fraction: [lo, hi] in 0.02-0.7, grain_size_px 10-400 and island_size_px 2-100 (native "
               "pixels), placement: random|boundary|banded|mixed, texture: procedural|real_patches, noise 0-0.1, "
-              "blur 0-3}: procedural ferrite/martensite micrographs with exact masks, training only")
+              "blur 0-3, style: none|cyclegan}: procedural ferrite/martensite micrographs with exact masks, "
+              "training only. style cyclegan translates them to the look of our real SEM images (masks kept); "
+              "it works only when the CycleGAN weights file exists on the worker")
+SYNTH_STYLES = ("none", "cyclegan")
 SYNTH_RANGES = {"fraction": (0.05, 0.5), "n_images": (50, 400), "grain_size_px": (10, 400),
                 "island_size_px": (2, 100), "noise": (0.0, 0.1), "blur": (0.0, 3.0)}
 
@@ -71,6 +74,9 @@ def validate_synthetic(v) -> list[str]:
         elif k == "texture":
             if x not in ("procedural", "real_patches"):
                 errs.append("synthetic.texture must be procedural or real_patches")
+        elif k == "style":
+            if x not in SYNTH_STYLES:
+                errs.append("synthetic.style must be none or cyclegan")
         else:
             errs.append(f"synthetic.{k} is not a generator parameter")
     return errs

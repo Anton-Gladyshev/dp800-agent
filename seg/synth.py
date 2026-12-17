@@ -5,22 +5,32 @@ The agent chooses the method and its parameters from the literature it retrieves
 from a Voronoi tessellation with log-normal size variation, martensite placed at random, along grain
 boundaries / triple junctions, or in bands. Rendering is either procedural (grain-wise ferrite shading,
 etched boundaries, bright textured martensite) or texture transfer from real DP800 training images.
+Optionally (style: cyclegan) each render is translated to the look of the real DP800 SEM images by an
+unpaired CycleGAN (seg/style.py, arXiv 2602.01710) while the exact mask is kept; a label-consistency guard
+drops translated images whose bright-phase fraction no longer matches the mask.
 Generation is deterministic in the parameters, so a configuration always yields the same images.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 PLACEMENTS = ("random", "boundary", "banded", "mixed")
 TEXTURES = ("procedural", "real_patches")
+STYLES = ("none", "cyclegan")
+# Style keys never enter the RNG seed, so style "none" gives exactly the images of earlier versions
+# and style "cyclegan" translates exactly the same renders.
+STYLE_KEYS = ("style", "style_weights", "style_max_fraction_gap")
+STYLE_WEIGHTS_DEFAULT = "style/cyclegan.pt"  # relative to DP800_RESOURCE_DIR (default data/external)
 # Sizes are in NATIVE image pixels (like the DP800 micrographs) and are scaled by input.scale.
 DEFAULTS = {"n_images": 200, "size": 1536, "martensite_fraction": [0.18, 0.4], "grain_size_px": 160,
             "island_size_px": 26, "placement": "boundary", "texture": "real_patches",
-            "noise": 0.03, "blur": 0.8}
+            "noise": 0.03, "blur": 0.8, "style": "none", "style_max_fraction_gap": 0.08}
 
 
 def params_with_defaults(p: dict) -> dict:
@@ -31,6 +41,7 @@ def params_with_defaults(p: dict) -> dict:
 
 
 def _seed(p: dict) -> int:
+    p = {k: v for k, v in p.items() if k not in STYLE_KEYS}
     return int(hashlib.sha1(json.dumps(p, sort_keys=True).encode()).hexdigest()[:8], 16)
 
 
@@ -134,9 +145,58 @@ def render(labels, boundary, mask, p, samples, rng) -> np.ndarray:
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
+def style_weights_path(p: dict) -> Path:
+    """DP800_STYLE_WEIGHTS if set, else `style_weights` relative to DP800_RESOURCE_DIR."""
+    env = os.environ.get("DP800_STYLE_WEIGHTS")
+    if env:
+        return Path(env)
+    rel = str(p.get("style_weights") or STYLE_WEIGHTS_DEFAULT).replace("\\", "/").strip("/")
+    if rel.startswith("~") or any(part in ("", ".", "..") for part in rel.split("/")):
+        raise ValueError(f"style_weights must be a simple relative path, got {rel!r}")
+    return Path(os.environ.get("DP800_RESOURCE_DIR") or "data/external") / rel
+
+
+_TRANSLATORS: dict = {}
+
+
+def _style_translator(p: dict):
+    """A function uint8 image -> uint8 image (the generator is cached per weights file)."""
+    path = style_weights_path(p)
+    if not path.is_file():
+        raise FileNotFoundError(f"synthetic.style=cyclegan needs the generator weights at {path} "
+                                "(train them with scripts/train_style.py or set DP800_STYLE_WEIGHTS)")
+    key = (str(path.resolve()), path.stat().st_mtime_ns)
+    if key not in _TRANSLATORS:
+        import torch
+        from . import style
+        gen = style.load(path, "cuda" if torch.cuda.is_available() else "cpu")
+        _TRANSLATORS.clear()
+        _TRANSLATORS[key] = lambda img: style.translate(gen, img)
+    return _TRANSLATORS[key]
+
+
+def bright_fraction(img: np.ndarray) -> float:
+    """Martensite (bright phase) fraction estimated by Otsu thresholding of a lightly smoothed image."""
+    sm = cv2.GaussianBlur(img, (0, 0), 1.0)
+    t, _ = cv2.threshold(sm, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return float((sm > t).mean())
+
+
+def label_consistent(img: np.ndarray, mask: np.ndarray, max_gap: float) -> tuple[bool, float]:
+    """Label-consistency guard: Otsu bright fraction of the image vs the mask's martensite fraction."""
+    est = bright_fraction(img)
+    valid = mask != 255
+    frac = float((mask[valid] == 1).mean()) if valid.any() else 0.0
+    return abs(est - frac) <= max_gap, est
+
+
 def generate(params: dict, train_samples, sample_cls, scale: float = 1.0):
     """Return synthetic Samples (image at model input scale, exact 0/1 mask)."""
     p = params_with_defaults(params)
+    if p["style"] not in STYLES:
+        raise ValueError(f"synthetic.style must be one of {STYLES}, got {p['style']!r}")
+    translator = _style_translator(p) if p["style"] == "cyclegan" else None
+    max_gap, dropped = float(p["style_max_fraction_gap"]), 0
     rng = np.random.default_rng(_seed({**p, "scale": scale}))
     out = []
     size = max(64, int(round(p["size"] * scale)))
@@ -147,7 +207,15 @@ def generate(params: dict, train_samples, sample_cls, scale: float = 1.0):
         boundary = _boundaries(labels)
         mask = _martensite(labels, boundary, frac, max(island, 1.0), p["placement"], rng)
         img = render(labels, boundary, mask, p, train_samples, rng)
+        if translator is not None:
+            img = translator(img)
+            if not label_consistent(img, mask, max_gap)[0]:
+                dropped += 1
+                continue
         out.append(sample_cls(f"synth{i:04d}", img, mask))
+    if translator is not None:
+        print(f"[synth] cyclegan style: dropped {dropped} of {int(p['n_images'])} translated images "
+              f"(bright-fraction gap > {max_gap}); kept {len(out)}", flush=True)
     return out
 
 

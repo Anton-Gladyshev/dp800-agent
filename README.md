@@ -16,7 +16,7 @@ Can a paper help a model find tiny islands of martensite? The agent searches the
 
 ## Current experiments
 
-The [combined Valency search](docs/workflow.md#run-the-combined-search) starts from the [best line 1 recipe](configs/line1_best.yaml). The agent can test architectures, weights, training settings and data, including synthetic images informed by published figures.
+The [combined Valency search](docs/workflow.md#run-the-combined-search) starts from the [best line 1 recipe](configs/line1_best.yaml). The agent can test architectures, weights, training settings and data, including synthetic images informed by published figures. An optional CycleGAN stage (`synthetic.style: cyclegan`, trained with `python -m scripts.train_style` on training images only) can make those synthetic images look like our real SEM micrographs while keeping their exact masks ([arXiv 2602.01710](https://arxiv.org/abs/2602.01710)).
 
 <details>
 <summary>Compare the long-running Claude and self-hosted llm3 configurations</summary>

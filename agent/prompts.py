@@ -124,6 +124,8 @@ segmentation, and learned generators (GAN, diffusion, CycleGAN refinement) with 
 Our measured training-set reference (native pixels): {json.dumps(reference)}.
 Our generator supports: martensite_fraction [lo, hi], grain_size_px, island_size_px (native pixels), placement
 random|boundary|banded|mixed, texture procedural|real_patches, noise, blur, n_images, fraction of training crops.
+It also supports an optional CycleGAN style-transfer stage (S3-type, style none|cyclegan) that makes the synthetic
+images look like our real SEM images while keeping the exact masks; it is available only when its weights file exists.
 For each useful paper write a card. Use "suggested_change" for a concrete recipe for OUR synthetic key (values
 and why, or why the method does not fit), and "finding" for the evidence that it transfers to real images.
 Prefer papers that state numbers we can use: martensite fraction, martensite island size and ferrite grain size
@@ -144,7 +146,9 @@ reference (native pixels): {json.dumps(reference)}. Some S cards carry "figure_d
 paper's own micrograph figures (martensite fraction, island and grain size, island-to-grain ratio, morphology,
 placement), each marked "stated" with a verified quote or "estimated" from the image. Prefer figures that
 resemble DP800; use the scale-free island_to_grain_ratio with our island_size_px to set grain_size_px, and
-name the figure and page in your hypothesis. Start with a modest fraction; synthetic images that do
+name the figure and page in your hypothesis. Our generator also supports an optional CycleGAN style-transfer
+stage (S3-type, synthetic.style: cyclegan) that makes the synthetic images look like our real SEM images while
+keeping the exact masks; it is available only when the CycleGAN weights file exists on the worker. Start with a modest fraction; synthetic images that do
 not look like the real micrographs can lower validation scores. Set synthetic to null to remove it.
 """
 

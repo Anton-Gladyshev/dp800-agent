@@ -6,6 +6,13 @@ Run `python -m scripts.configure` from the repository root to choose an SSH cont
 
 For ongoing studies, [migrate your existing settings](HPC.md#migrate-an-existing-setup) before changing launchers. Preserve the same run paths and model names. The [Slurm helper](HPC.md#2-configure-the-scheduler) applies the worker profile to builds, smoke checks, validation panels and final evaluation. Both self-hosted llm3 configurations read `DP800_MODEL_URL` from the controller.
 
+## 2026-12-16 · CycleGAN style transfer for synthetic data
+
+- The synthetic generator now has an optional style-transfer stage, following "Physics Informed Generative AI Enabling Labour Free Segmentation For Microscopy Analysis" (arXiv 2602.01710). An unpaired CycleGAN (`seg/style.py`) translates the procedural or real-patch renders into the look of our real DP800 SEM images, and the exact masks are kept. It uses a ResNet generator with 6 residual blocks, a 70x70 PatchGAN, LSGAN loss, cycle and identity loss weights of 10 and 5, and an image pool of 50. Domain A is `seg.synth` renders with default parameters. Domain B is the real images of the training split only.
+- To train on a GPU, run `python -m scripts.train_style --config configs/line1_best.yaml --out data/external/style/cyclegan_<tag>.pt --steps 20000 --scale 0.5`. This saves the A->B generator, a JSON sidecar with the parameters and sha256, and synthetic | translated | mask triptychs every 2000 steps. `--cpu-smoke` runs a tiny test on the CPU.
+- `synthetic.style` accepts `none` (the default) or `cyclegan`. With `style: none`, images and the RNG stream are byte-identical to before. With `cyclegan`, the weights come from `DP800_STYLE_WEIGHTS`, or from `synthetic.style_weights` relative to `DP800_RESOURCE_DIR` (default `style/cyclegan.pt`). A label-consistency guard then drops translated images whose Otsu bright-phase fraction differs from the mask fraction by more than `style_max_fraction_gap` (default 0.08), and prints how many it dropped. The geometry seed ignores the style keys, so the CycleGAN version translates exactly the same renders.
+- The agent schema accepts `synthetic.style`. The line 2 prompts mention the stage and say it is available only when the weights file exists. Existing trial configs and protocol hashes are unchanged.
+
 ## 2026-12-16 · Combined search from the line 1 recipe
 
 - The Claude line 1 runs (`runs5`, `runs5c`) ended with the best recipe saved in `configs/line1_best.yaml`.
