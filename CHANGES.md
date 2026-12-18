@@ -4,11 +4,11 @@
 
 Run `python -m scripts.configure` from the repository root to choose an SSH controller, worker, shared checkout or manual handoff. The setup saves site details in Git-ignored local profiles. Check each machine offline with `python -m scripts.configure --check`.
 
-For ongoing studies, [migrate your existing settings](HPC.md#migrate-an-existing-setup) before changing launchers. Preserve the same run paths and model names. The [Slurm helper](HPC.md#2-configure-the-scheduler) applies the worker profile to builds, smoke checks, validation panels and final evaluation. Both self-hosted llm3 configurations read `DP800_MODEL_URL` from the controller.
+For ongoing studies, [migrate your existing settings](HPC.md#migrate-an-existing-setup) before changing launchers. Preserve the same run paths and model names. The [Slurm helper](HPC.md#2-configure-the-scheduler) applies the worker profile to builds, smoke checks, validation panels and final evaluation. Both self-hosted Qwen3.6-27B configurations read `DP800_MODEL_URL` from the controller.
 
 ## 2026-12-17 · DP800 test comparison and video
 
-The [team’s HPC results](docs/results.md) cover ten candidates and seven held-out fields. Claude + Valency reached 89.06% test mIoU and llm3 + Valency reached 88.92% in the combined search. The report distinguishes the highest observed trials from the agent’s automatic selections. The [two-minute video](docs/media/become-human.mp4) follows Line 1 trial 20 and shows the later combined result.
+The [team’s HPC results](docs/results.md) cover ten candidates and seven held-out fields. Claude + Valency reached 89.06% test mIoU and Qwen3.6-27B + Valency reached 88.92% in the combined search. The report distinguishes the highest observed trials from the agent’s automatic selections. The [two-minute video](docs/media/become-human.mp4) follows Line 1 trial 20 and shows the later combined result.
 
 ## 2026-12-16 · CycleGAN style transfer for synthetic data
 
@@ -20,7 +20,7 @@ The [team’s HPC results](docs/results.md) cover ten candidates and seven held-
 ## 2026-12-16 · Combined search from the line 1 recipe
 
 - The Claude line 1 runs (`runs5`, `runs5c`) ended with the best recipe saved in `configs/line1_best.yaml`.
-- Both combined searches start from that recipe and track the source of each change and open questions for Valency. The Claude profile (`configs/agent_synth_all.yaml`) has a USD 150 estimated limit. The self-hosted profile (`configs/agent_all_llm3.yaml`) uses llm3 for every step, including figures. The llm3 line 1 runs (`runs4`, `runs4c`) were ongoing at the time of this update.
+- Both combined searches start from that recipe and track the source of each change and open questions for Valency. The Claude profile (`configs/agent_synth_all.yaml`) has a USD 150 estimated limit. The self-hosted profile (`configs/agent_all_llm3.yaml`) uses Qwen3.6-27B for every step, including figures. The Qwen3.6-27B line 1 runs (`runs4`, `runs4c`) were ongoing at the time of this update.
 - The data-only study (`configs/agent_synth_l1.yaml`, `runs_synth_l1`) recorded validation mIoU of 0.8770, 0.8768 and 0.8766 over three rounds against a baseline of 0.8772. Synthetic data alone did not raise mIoU. Fraction MAE fell from 1.35 to 1.25 percentage points in round 2.
 
 ## 2026-12-16 · Every decision traceable to Valency
@@ -36,7 +36,7 @@ The project's aim is to show how literature found through the Valency MCP drives
 
 Two ideas from the matextract book (https://matextract.pub, MIT licence), reimplemented here:
 
-- **Schema-checked replies** (`agent/structured.py`). The propose step now has a JSON schema (`PROPOSE_SCHEMA`). Replies are parsed tolerantly (prose around the JSON, code fences, trailing commas, Python literals) and checked against the schema. Only lossless fixes are applied, such as `null` or `"E1"` to `["E1"]` for `evidence_ids`, or `"0.75"` to `0.75` in `changes`. Remaining problems are sent back to the model as a repair prompt: up to 2 retries on the free self-hosted endpoint and 1 on a billed model. Retries never follow a CLI or budget failure. Most invalid proposals in the llm3 runs had been `evidence_ids` in the wrong shape.
+- **Schema-checked replies** (`agent/structured.py`). The propose step now has a JSON schema (`PROPOSE_SCHEMA`). Replies are parsed tolerantly (prose around the JSON, code fences, trailing commas, Python literals) and checked against the schema. Only lossless fixes are applied, such as `null` or `"E1"` to `["E1"]` for `evidence_ids`, or `"0.75"` to `0.75` in `changes`. Remaining problems are sent back to the model as a repair prompt: up to 2 retries on the free self-hosted endpoint and 1 on a billed model. Retries never follow a CLI or budget failure. Most invalid proposals in the Qwen3.6-27B runs had been `evidence_ids` in the wrong shape.
 - **Figure reading for line 2** (`agent/figures.py`, `figure_extract: true`). For the first `figure_max_papers` synthesis-route cards, the open-access PDF is searched for figures whose captions describe a ferrite/martensite micrograph. Each figure is cropped together with its caption, and a vision model (`figure_model`, which can only Read the copied images) reports martensite fraction, island and grain size, the island-to-grain ratio, morphology and placement. A value marked "stated" keeps that label only if its quote occurs in the paper text; otherwise it becomes "estimated". Results are cached in `literature_cache/figure_cards/` and attached to S cards as `figure_data`.
 
 Line 2 now trains on line 1's best recipe instead of B0 (`configs/line1_best.yaml`, runs5 B2 it26). Its B0 baseline in `runs_synth_l1` is that recipe without synthetic data. The earlier B0-recipe line 2 run (`runs_synth`, 6 iterations, no gain over B0) is kept for reference.

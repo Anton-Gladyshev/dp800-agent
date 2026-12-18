@@ -2,7 +2,7 @@
 
 **17 December 2026** · [Project](../README.md) · [One-page PDF](https://github.com/Anton-Gladyshev/dp800-agent/raw/refs/heads/main/docs/DP800-test-results-2026-12-17.pdf) · [Results CSV](results.csv) · [Two-minute video](media/become-human.mp4)
 
-**Claude + Valency led all ten reported candidates on both validation (87.75% mIoU) and test (89.06% mIoU).** The self-hosted llm3 + Valency run finished 0.14 percentage points behind on the test set.
+**Claude + Valency led all ten reported candidates on both validation (87.75% mIoU) and test (89.06% mIoU).** The self-hosted Qwen3.6-27B + Valency run finished 0.14 percentage points behind on the test set. The model was `Qwen/Qwen3.6-27B`, with API model ID `Qwen/Qwen3.6-27B-FP8`.
 
 All ten test scores exceeded their corresponding validation scores by 0.64 to 1.73 percentage points. We see no obvious sign of overfitting to the validation set in this comparison. With only seven held-out fields, the comparison cannot rule it out or show how well the models will perform on other datasets.
 
@@ -13,14 +13,14 @@ Mean intersection over union (mIoU) measures how closely the predicted regions o
 | Model or training mix | Validation mIoU | Test mIoU ± SD ↑ | Fraction MAE ↓ |
 |---|---:|---:|---:|
 | **Claude + Valency, combined search** | **87.75%** | **89.06% ± 0.18 pp** | 1.60 pp |
-| llm3 + Valency, combined search | 87.72% | 88.92% ± 0.16 pp | 1.50 pp |
+| Qwen3.6-27B + Valency, combined search | 87.72% | 88.92% ± 0.16 pp | 1.50 pp |
 | CycleGAN 30% | 87.59% | 88.72% ± 0.21 pp | 1.45 pp |
 | CycleGAN 15% | 87.56% | 88.71% ± 0.20 pp | 1.66 pp |
 | Claude + Valency, Line 1 best (it26) | 87.72% | 88.60% ± 0.12 pp | 1.68 pp |
 | Line 1 + synthetic data (it01) | 87.70% | 88.56% ± 0.32 pp | 1.99 pp |
-| llm3 + Valency, Line 1 | 87.27% | 88.20% ± 0.50 pp | 1.69 pp |
+| Qwen3.6-27B + Valency, Line 1 | 87.27% | 88.20% ± 0.50 pp | 1.69 pp |
 | Claude without literature | 87.51% | 88.15% ± 0.02 pp | 1.66 pp |
-| llm3 without literature | 87.35% | 88.15% ± 0.05 pp | 1.69 pp |
+| Qwen3.6-27B without literature | 87.35% | 88.15% ± 0.05 pp | 1.69 pp |
 | Early synthetic data (it03) | 85.27% | 87.00% ± 0.80 pp | **1.26 pp** |
 
 ## Highest segmentation score
@@ -44,13 +44,15 @@ Valency MCP lets the agent search for papers and trace proposed changes to their
 | Agent | Without literature | With Valency, best Line 1 | Difference |
 |---|---:|---:|---:|
 | Claude | 88.15% | 88.60% | +0.45 pp |
-| llm3 | 88.15% | 88.20% | +0.05 pp |
+| Qwen3.6-27B | 88.15% | 88.20% | +0.05 pp |
 
 Search budgets and access to pretrained weights differed. A [matched comparison](workflow.md#plan-a-matched-comparison) would help isolate the effect of Valency.
 
-### llm3 came close to Claude
+<a id="llm3-came-close-to-claude"></a>
 
-In the combined search, Claude scored **89.06%** and llm3 scored **88.92%**. The 0.14 pp gap is smaller than the seed-to-seed standard deviation of either run. These figures alone cannot establish a reliable advantage for either controller. The llm3 trial estimated the martensite fraction with 0.10 pp less error.
+### Qwen3.6-27B came close to Claude
+
+In the combined search, Claude scored **89.06%** and Qwen3.6-27B scored **88.92%**. The 0.14 pp gap is smaller than the seed-to-seed standard deviation of either run. These figures alone cannot establish a reliable advantage for either controller. The Qwen3.6-27B trial estimated the martensite fraction with 0.10 pp less error.
 
 ### The most accurate fraction estimate came from a different trial
 

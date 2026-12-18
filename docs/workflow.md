@@ -2,7 +2,7 @@
 
 [Project and quick start](../README.md) · [Two-page quickstart](quickstart.md) · [HPC guide](../HPC.md) · [Transfer notes](../CHANGES.md) · [Test results](results.md) · [Video walkthrough](media/become-human.mp4)
 
-[Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [Self-hosted llm3](#self-hosted-llm3) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
+[Combined search](#run-the-combined-search) · [Matched comparison](#plan-a-matched-comparison) · [Data and weights](#check-the-data-and-weights) · [B0 and B1](#run-b0-and-researcher-trials) · [Agents](#run-the-agent-arms) · [Evidence](#audit-one-proposal) · [Self-hosted Qwen3.6-27B](#self-hosted-qwen36-27b) · [Resources](#explore-resources-separately) · [Synthetic data](#study-synthetic-training-data) · [Validation](#read-the-validation-results) · [Final test](#freeze-decisions-and-evaluate-once)
 
 From the repository root, run `python -m scripts.configure` to [choose a machine role](../HPC.md#1-choose-a-setup). Run `python -m scripts.configure --check` on each machine to validate the local settings offline. The controller and worker load their own profiles automatically.
 
@@ -17,7 +17,7 @@ Choose **one** profile. Both allow up to 1,000 iterations. Set a smaller limit b
 | Profile | Model choices | Run directory and limits |
 |---|---|---|
 | [Claude](../configs/agent_synth_all.yaml) | Opus for diagnosis, Valency searches and proposals. Sonnet for full text and figures. | `runs_synth_all` · USD 3 per invocation, USD 150 estimated total |
-| [Self-hosted llm3](../configs/agent_all_llm3.yaml) | llm3 for every step, including figures. [Set the model URL](#self-hosted-llm3) on the controller. | `runs_all_llm3` · Zero recorded spend, so the USD setting does not stop the run |
+| [Self-hosted Qwen3.6-27B](../configs/agent_all_llm3.yaml) | Qwen3.6-27B for every step, including figures. [Set the model URL](#self-hosted-qwen36-27b) on the controller. | `runs_all_llm3` · Zero recorded spend, so the USD setting does not stop the run |
 
 ### Prepare the shared starting recipe
 
@@ -43,7 +43,7 @@ python -m scripts.trial --config configs/line1_best.yaml --runs runs_synth_all -
 python -m agent.loop --agent-config configs/agent_synth_all.yaml
 ```
 
-**Self-hosted llm3** · [Configure `DP800_MODEL_URL`](#self-hosted-llm3) first.
+**Self-hosted Qwen3.6-27B** · [Configure `DP800_MODEL_URL`](#self-hosted-qwen36-27b) first.
 
 ```bash
 python -m scripts.trial --config configs/line1_best.yaml --runs runs_all_llm3 --arm B0 --tag baseline
@@ -54,7 +54,7 @@ python -m agent.loop --agent-config configs/agent_all_llm3.yaml
 
 The [controller](../agent/loop.py) searches Valency for papers and resources each iteration. It prioritizes up to two open questions in the next paper search. A separate search for synthesis methods runs on iterations **1, 4, 7, …** after successful refreshes. Only the earlier [data-only profiles](#study-synthetic-training-data) use open questions to trigger an early synthesis search.
 
-The controller attempts full-text extraction for up to three papers per round and figure reading for up to three synthesis papers per refresh. [Audit the source of each change](#audit-one-proposal) and review [resource eligibility](#explore-resources-separately). Use this trace for Claude, replacing both directory names with `runs_all_llm3` for llm3.
+The controller attempts full-text extraction for up to three papers per round and figure reading for up to three synthesis papers per refresh. [Audit the source of each change](#audit-one-proposal) and review [resource eligibility](#explore-resources-separately). Use this trace for Claude, replacing both directory names with `runs_all_llm3` for Qwen3.6-27B.
 
 ```bash
 python -m scripts.valency_trace --runs runs_synth_all --arm B2 --out runs_synth_all/valency_B2.md
@@ -155,7 +155,11 @@ Use one controller per arm. For longer runs, set the common `iterations` limit i
 4. Review [parameter sources](../agent/provenance.py) for each change, including individual synthetic settings. Permitted sources are an eligible card, `dp800_stats` or `assumption`. Literature proposals must cite a current paper or route card and ground at least one change in a card. B2-noLit retains diagnosis and excludes retrieval.
 5. Compare the observed target change with the acceptance decision. A trial can recover more small islands and still miss the overall selection threshold. Failed jobs leave the hypothesis untested.
 
-### Self-hosted llm3
+<a id="self-hosted-llm3"></a>
+
+### Self-hosted Qwen3.6-27B
+
+The full model name is `Qwen/Qwen3.6-27B`. Its API model ID is `Qwen/Qwen3.6-27B-FP8`. The checked-in profiles use `llm3` as the endpoint alias for compatibility.
 
 The [combined search](../configs/agent_all_llm3.yaml) and [comparison pilot](../configs/agent_b2_llm3.yaml) use Claude Code with an Anthropic Messages-compatible server. Enter its base URL during controller setup. To override that setting for one shell session, export `DP800_MODEL_URL` before starting or resuming the agent. Replace the example URL with your own.
 

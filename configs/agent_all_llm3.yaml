@@ -1,4 +1,4 @@
-# All-in experiment with a self-hosted llm3 model. Set DP800_MODEL_URL before running.
+# All-in experiment with self-hosted Qwen3.6-27B. Set DP800_MODEL_URL before running.
 # Starting from the best line 1 recipe, explore architecture, external datasets, pretrained weights,
 # full-text evidence, synthetic data and paper figures. Each changed parameter requires provenance.
 # Create runs_all_llm3/B2/STOP to stop after the current round.

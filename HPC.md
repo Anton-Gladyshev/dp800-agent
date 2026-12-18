@@ -25,7 +25,7 @@ This checks local settings offline. It needs no GPU and submits no jobs. Check S
 
 ### Install dependencies
 
-- **Controller.** Install `python -m pip install -r requirements-controller.txt`. [Connect Valency MCP](README.md#2-connect-valency-mcp) for literature-guided trials. The architecture comparison needs no model service. For [self-hosted llm3](docs/workflow.md#self-hosted-llm3), supply the model URL during setup.
+- **Controller.** Install `python -m pip install -r requirements-controller.txt`. [Connect Valency MCP](README.md#2-connect-valency-mcp) for literature-guided trials. The architecture comparison needs no model service. For [self-hosted Qwen3.6-27B](docs/workflow.md#self-hosted-qwen36-27b), supply the model URL during setup.
 - **Native worker.** Activate the configured virtual environment. Install your site's matching PyTorch and torchvision builds, then `python -m pip install -r requirements.txt`. Use the optional Git-ignored `hpc/.env.worker` Bash file for custom activation or modules.
 - **Apptainer worker.** Select Apptainer in setup and [build or reuse the image](#apptainer-on-the-worker). The runner selects the configured runtime automatically.
 
