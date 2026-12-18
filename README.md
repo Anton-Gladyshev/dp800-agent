@@ -8,7 +8,7 @@
 
 Can a paper help a model find tiny islands of martensite? The agent searches the literature with **Valency MCP**, proposes a change and tests it on DP800 micrographs. Follow each decision from citation to validation score.
 
-**89.06% test mIoU** across three seeds on seven held-out fields. Claude + Valency led the ten trials in the team’s 17 December report. The self-hosted llm3 + Valency run reached **88.92%**.
+**89.06% test mIoU** across three seeds on seven held-out fields. Claude + Valency led the ten trials in the team’s 17 December report. The self-hosted Qwen3.6-27B + Valency run reached **88.92%**.
 
 **[Compare all ten trials](docs/results.md)** · [Results PDF](https://github.com/Anton-Gladyshev/dp800-agent/raw/refs/heads/main/docs/DP800-test-results-2026-12-17.pdf) · [CSV](docs/results.csv) · **[Watch the two-minute video](docs/media/become-human.mp4)**
 
@@ -28,12 +28,12 @@ Can a paper help a model find tiny islands of martensite? The agent searches the
 The [combined Valency search](docs/workflow.md#run-the-combined-search) starts from the [best line 1 recipe](configs/line1_best.yaml). The agent can test architectures, weights, training settings and data, including synthetic images informed by published figures. An optional CycleGAN stage (`synthetic.style: cyclegan`, trained with `python -m scripts.train_style` on training images only) can make those synthetic images look like our real SEM micrographs while keeping their exact masks ([arXiv 2602.01710](https://arxiv.org/abs/2602.01710)).
 
 <details>
-<summary>Compare the long-running Claude and self-hosted llm3 configurations</summary>
+<summary>Compare the long-running Claude and self-hosted Qwen3.6-27B configurations</summary>
 
 | Controller | Configuration | Run directory |
 |---|---|---|
 | Claude · USD 150 estimated limit | [Opus and Sonnet](configs/agent_synth_all.yaml) | `runs_synth_all` |
-| Self-hosted llm3 · [Set `DP800_MODEL_URL`](docs/workflow.md#self-hosted-llm3) | [llm3 including figure reading](configs/agent_all_llm3.yaml) | `runs_all_llm3` |
+| Self-hosted Qwen3.6-27B · [Set `DP800_MODEL_URL`](docs/workflow.md#self-hosted-qwen36-27b) | [Qwen3.6-27B including figure reading](configs/agent_all_llm3.yaml) | `runs_all_llm3` |
 
 Both allow up to 1,000 iterations. Each changed setting records its source, and at least one must cite a Valency record. The earlier [data-only study](configs/agent_synth_l1.yaml) is a separate comparison.
 

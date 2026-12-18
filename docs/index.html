@@ -662,7 +662,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <td class="val-cell">87.75%</td><td class="test-cell">89.06% <span class="spread">± 0.18 pp</span></td><td>1.60 pp</td>
         </tr>
         <tr>
-          <th scope="row">llm3 + Valency, combined search</th>
+          <th scope="row">Qwen3.6-27B + Valency, combined search</th>
           <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:54.4%;--gain:24.0%;--delay:45ms"></div></div></td>
           <td class="val-cell">87.72%</td><td class="test-cell">88.92% <span class="spread">± 0.16 pp</span></td><td>1.50 pp</td>
         </tr>
@@ -687,7 +687,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <td class="val-cell">87.70%</td><td class="test-cell">88.56% <span class="spread">± 0.32 pp</span></td><td>1.99 pp</td>
         </tr>
         <tr>
-          <th scope="row">llm3 + Valency, Line 1</th>
+          <th scope="row">Qwen3.6-27B + Valency, Line 1</th>
           <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:45.4%;--gain:18.6%;--delay:270ms"></div></div></td>
           <td class="val-cell">87.27%</td><td class="test-cell">88.20% <span class="spread">± 0.50 pp</span></td><td>1.69 pp</td>
         </tr>
@@ -697,7 +697,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <td class="val-cell">87.51%</td><td class="test-cell">88.15% <span class="spread">± 0.02 pp</span></td><td>1.66 pp</td>
         </tr>
         <tr>
-          <th scope="row">llm3 without literature</th>
+          <th scope="row">Qwen3.6-27B without literature</th>
           <td class="plot" aria-hidden="true"><div class="scale"><div class="pair" style="--start:47.0%;--gain:16.0%;--delay:360ms"></div></div></td>
           <td class="val-cell">87.35%</td><td class="test-cell">88.15% <span class="spread">± 0.05 pp</span></td><td>1.69 pp</td>
         </tr>
@@ -709,7 +709,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       </tbody>
     </table>
     <p id="metric-key" class="notes">mIoU measures phase overlap. SD shows variation across three seeds. MAE is the mean absolute error in martensite area fraction. SD and MAE use percentage points (pp).</p>
-    <p id="finding" aria-live="polite"><b>0.14 pp</b> separated Claude and llm3 in the combined search. In Line 1, Claude scored 0.45 pp higher with Valency and llm3 scored 0.05 pp higher. Search budgets and access to pretrained weights differed, so we cannot isolate Valency’s effect.</p>
+    <p class="notes">Full model name <code>Qwen/Qwen3.6-27B</code> · API model ID <code>Qwen/Qwen3.6-27B-FP8</code></p>
+    <p id="finding" aria-live="polite"><b>0.14 pp</b> separated Claude and Qwen3.6-27B in the combined search. In Line 1, Claude scored 0.45 pp higher with Valency and Qwen3.6-27B scored 0.05 pp higher. Search budgets and access to pretrained weights differed, so we cannot isolate Valency’s effect.</p>
   </section>
   <div class="tint">
     <section class="wrap block" id="installation" aria-labelledby="install-title">
@@ -802,7 +803,7 @@ claude mcp list</code></pre>
           <p>Start from the <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/line1_best.yaml">saved line 1 recipe</a> in a separate run directory. Valency guides changes to architecture, training, weights and data, including synthetic images informed by published figures.</p>
           <pre data-label="Controller · Claude · long run"><code>python -m scripts.trial --config configs/line1_best.yaml --runs runs_synth_all --arm B0 --tag baseline --runner hpc/slurm_runner.sh
 python -m agent.loop --agent-config configs/agent_synth_all.yaml --runner hpc/slurm_runner.sh --fetch-runner hpc/apptainer/jump_fetch.sh</code></pre>
-          <p class="tip"><strong>Before submitting</strong>, <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/workflow.md#run-the-combined-search">verify the pinned weights, data paths and download access</a>. This starts GPU jobs, permits downloads and allows up to 1,000 rounds with an estimated USD 150 limit. The <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/agent_all_llm3.yaml">self-hosted llm3 alternative</a> uses <code>runs_all_llm3</code> and needs a model URL in the controller profile or <code>DP800_MODEL_URL</code>.</p>
+          <p class="tip"><strong>Before submitting</strong>, <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/docs/workflow.md#run-the-combined-search">verify the pinned weights, data paths and download access</a>. This starts GPU jobs, permits downloads and allows up to 1,000 rounds with an estimated USD 150 limit. The <a href="https://github.com/Anton-Gladyshev/dp800-agent/blob/main/configs/agent_all_llm3.yaml">self-hosted Qwen3.6-27B alternative</a> uses <code>runs_all_llm3</code> and needs a model URL in the controller profile or <code>DP800_MODEL_URL</code>.</p>
         </article>
         <article id="trace" hidden>
           <h3>Trace a result back to its source.</h3>
